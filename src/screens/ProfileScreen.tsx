@@ -3,6 +3,7 @@ import { ScriptAwareTextInput } from '@/src/components/ui/ScriptAwareTextInput';
 import React, { useEffect, useState } from 'react';
 import { Alert, Image, Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import type { Href } from 'expo-router';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 
 import { AppText } from '@/src/components/ui/AppText';
@@ -116,6 +117,7 @@ const getCopy = (uiLanguage: UiLanguage) => {
       signOutSuccess: 'ออกจากระบบแล้ว',
       onboardingPreview: 'เปิดตัวอย่างการเริ่มต้นใช้งาน',
       placementPreview: 'ทำแบบประเมินระดับ',
+      dailyChallengePreview: 'เปิดตัวอย่าง Daily Challenge',
       membershipPreviewPromo: 'หน้าสมาชิก - โปรโมชั่น',
       membershipPreviewRegular: 'หน้าสมาชิก - ราคาปกติ',
       debutPromoPreview: 'เปิดตัวอย่างป๊อปอัปโปรโมชั่นเปิดตัว',
@@ -152,6 +154,7 @@ const getCopy = (uiLanguage: UiLanguage) => {
     signOutSuccess: 'Signed out successfully.',
     onboardingPreview: 'Open onboarding preview',
     placementPreview: 'Take placement test',
+    dailyChallengePreview: 'Daily Challenge Preview',
     membershipPreviewPromo: 'Membership Page - Promo',
     membershipPreviewRegular: 'Membership Page - Regular',
     debutPromoPreview: 'Preview debut promo popup',
@@ -474,6 +477,7 @@ export function ProfileScreen() {
               <Button title={copy.openingPreview} language={uiLanguage} variant="outline" onPress={() => router.push('/opening?preview=1')} />
               <Button title={copy.onboardingPreview} language={uiLanguage} variant="outline" onPress={() => router.push('/onboarding?devtools=1')} />
               <Button title={copy.placementPreview} language={uiLanguage} variant="outline" onPress={() => router.push('/placement-entry')} />
+              <Button title={copy.dailyChallengePreview} language={uiLanguage} variant="outline" onPress={() => router.push('/daily-challenge-preview' as Href)} />
               <Button title={copy.membershipPreviewPromo} language={uiLanguage} variant="outline" onPress={() => { prefetchPricing(); router.push('/membership?source=free-account&preview=promo'); }} />
               <Button title={copy.membershipPreviewRegular} language={uiLanguage} variant="outline" onPress={() => { prefetchPricing(); router.push('/membership?source=free-account&preview=regular'); }} />
               <Button title={copy.debutPromoPreview} language={uiLanguage} variant="outline" onPress={() => setIsDebutPromoPreviewVisible(true)} />
