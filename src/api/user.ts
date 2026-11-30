@@ -175,6 +175,52 @@ export async function fetchUserPathwayLessons() {
   return json.pathway_lessons ?? [];
 }
 
+export type UserLearningLevelState = {
+  currentLevel: number;
+  placementCompletedAt: string | null;
+};
+
+export async function fetchUserLearningLevelState(userId: string): Promise<UserLearningLevelState> {
+  const { data, error } = await supabase
+    .from('users')
+    .select('current_level, placement_completed_at')
+    .eq('id', userId)
+    .single();
+
+  if (error) throw new Error(error.message);
+  const level = data?.current_level;
+  if (!Number.isInteger(level) || level < 1 || level > 16) {
+    throw new Error('Account has no valid current level.');
+  }
+  return { currentLevel: level, placementCompletedAt: data.placement_completed_at ?? null };
+}
+
+export async function updateUserCurrentLevel(
+  userId: string,
+  level: number,
+  expectedLevel: number,
+  expectedPlacementCompletedAt: string | null,
+): Promise<UserLearningLevelState> {
+  if (!Number.isInteger(level) || level < 1 || level > 16) {
+    throw new Error('Invalid current level.');
+  }
+
+  let update = supabase
+    .from('users')
+    .update({ current_level: level })
+    .eq('id', userId)
+    .eq('current_level', expectedLevel);
+  update = expectedPlacementCompletedAt
+    ? update.eq('placement_completed_at', expectedPlacementCompletedAt)
+    : update.is('placement_completed_at', null);
+  const { data, error } = await update.select('id').maybeSingle();
+
+  if (error) throw new Error(error.message);
+  // A placement result may have changed since the pathway data was loaded.
+  if (!data) return fetchUserLearningLevelState(userId);
+  return { currentLevel: level, placementCompletedAt: expectedPlacementCompletedAt };
+}
+
 export async function fetchUserLessonEngagements() {
   const {
     data: { user },

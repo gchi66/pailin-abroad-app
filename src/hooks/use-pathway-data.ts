@@ -8,10 +8,13 @@ import {
   fetchUserLessonEngagements,
   UserStats,
   fetchUserCompletedLessons,
+  fetchUserLearningLevelState,
   fetchDailyStreak,
   fetchUserPathwayLessons,
   upsertLessonCompletion,
+  updateUserCurrentLevel,
 } from '@/src/api/user';
+import { getFreePathwaySummary } from '@/src/lib/free-pathway';
 import { LessonListItem } from '@/src/types/lesson';
 
 type StageName = 'Beginner' | 'Intermediate' | 'Advanced' | 'Expert';
@@ -126,10 +129,13 @@ export function usePathwayData({ enabled = true, hasMembership, userId = null }:
   const [pathwayLessons, setPathwayLessons] = useState<LessonListItem[]>([]);
   const [completedProgress, setCompletedProgress] = useState<CompletedLessonProgress[]>([]);
   const [lessonEngagements, setLessonEngagements] = useState<Record<string, string>>({});
+  const [currentLevel, setCurrentLevel] = useState<number | null>(null);
+  const [placementCompletedAt, setPlacementCompletedAt] = useState<string | null>(null);
   const [allLessons, setAllLessons] = useState<LessonListItem[]>([]);
   const [isLoading, setIsLoading] = useState(enabled);
   const [isCompletedProgressLoading, setIsCompletedProgressLoading] = useState(enabled);
   const [isLessonEngagementsLoading, setIsLessonEngagementsLoading] = useState(enabled);
+  const [isCurrentLevelLoading, setIsCurrentLevelLoading] = useState(enabled);
   const [isLessonIndexLoading, setIsLessonIndexLoading] = useState(enabled);
   const [isStatsLoading, setIsStatsLoading] = useState(enabled);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -139,6 +145,7 @@ export function usePathwayData({ enabled = true, hasMembership, userId = null }:
       setIsLoading(false);
       setIsCompletedProgressLoading(false);
       setIsLessonEngagementsLoading(false);
+      setIsCurrentLevelLoading(false);
       setIsLessonIndexLoading(false);
       setIsStatsLoading(false);
       return;
@@ -155,7 +162,28 @@ export function usePathwayData({ enabled = true, hasMembership, userId = null }:
       hasMembership,
     });
     setIsLoading(true);
+    setCurrentLevel(null);
+    setPlacementCompletedAt(null);
+    setIsCurrentLevelLoading(true);
     setErrorMessage(null);
+
+    const loadCurrentLevel = async () => {
+      if (!userId) {
+        if (isMounted) setIsCurrentLevelLoading(false);
+        return;
+      }
+      try {
+        const state = await fetchUserLearningLevelState(userId);
+        if (isMounted) {
+          setCurrentLevel(state.currentLevel);
+          setPlacementCompletedAt(state.placementCompletedAt);
+        }
+      } catch (error) {
+        console.warn(PATHWAY_TIMING_LABEL, 'current level failed', error);
+      } finally {
+        if (isMounted) setIsCurrentLevelLoading(false);
+      }
+    };
 
     const settleCoreContent = (source: 'lesson index' | 'pathway lessons' | 'failure') => {
       if (coreContentSettled || !isMounted) {
@@ -334,6 +362,7 @@ export function usePathwayData({ enabled = true, hasMembership, userId = null }:
     };
 
     void loadStats();
+    void loadCurrentLevel();
     void loadCompletedProgress();
     void loadLessonEngagements();
     void loadLessonIndex();
@@ -499,6 +528,40 @@ export function usePathwayData({ enabled = true, hasMembership, userId = null }:
 
     return pathwayRows.find((row) => row.state === 'available') ?? null;
   }, [lessonEngagements, pathwayRows]);
+
+  const selectedCardRow = useMemo(
+    () => hasMembership ? resumeRow : getFreePathwaySummary(pathwayRows, freeLessonIds, resumeRow).nextLesson,
+    [freeLessonIds, hasMembership, pathwayRows, resumeRow],
+  );
+
+  useEffect(() => {
+    if (
+      !enabled || !userId || currentLevel === null ||
+      isLoading || isCompletedProgressLoading || isLessonEngagementsLoading ||
+      isLessonIndexLoading || isCurrentLevelLoading
+    ) return;
+
+    const level = selectedCardRow?.lesson.level;
+    if (typeof level !== 'number' || level === currentLevel) return;
+    const latestEngagement = Math.max(...Object.values(lessonEngagements).map((value) => Date.parse(value)).filter(Number.isFinite), 0);
+    const placementTime = placementCompletedAt ? Date.parse(placementCompletedAt) : 0;
+    if (!latestEngagement || (Number.isFinite(placementTime) && placementTime > latestEngagement)) return;
+
+    let active = true;
+    void updateUserCurrentLevel(userId, level, currentLevel, placementCompletedAt)
+      .then((state) => {
+        if (active) {
+          setCurrentLevel(state.currentLevel);
+          setPlacementCompletedAt(state.placementCompletedAt);
+        }
+      })
+      .catch((error) => console.warn(PATHWAY_TIMING_LABEL, 'current level update failed', error));
+    return () => { active = false; };
+  }, [
+    currentLevel, selectedCardRow?.lesson.level, enabled, isCompletedProgressLoading,
+    isCurrentLevelLoading, isLessonEngagementsLoading, isLessonIndexLoading, isLoading,
+    lessonEngagements, placementCompletedAt, userId,
+  ]);
 
   const setLessonCompletedOptimistically = async (params: { lesson: LessonListItem; completed: boolean }) => {
     const previousProgress = completedProgress;

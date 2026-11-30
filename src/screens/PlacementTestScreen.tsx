@@ -27,6 +27,7 @@ import {
   getPlacementAudioUrl,
   getPlacementConversations,
   PlacementConversation,
+  savePlacementResult,
 } from '@/src/api/placement-test';
 import { AppText } from '@/src/components/ui/AppText';
 import { Button } from '@/src/components/ui/Button';
@@ -76,7 +77,7 @@ const formatTime = (seconds: number) => {
 
 export function PlacementTestScreen() {
   const router = useRouter();
-  const { continueAsGuest, hasAccount } = useAppSession();
+  const { continueAsGuest, hasAccount, user } = useAppSession();
   const { uiLanguage } = useUiLanguage();
   const insets = useSafeAreaInsets();
   const [conversations, setConversations] = useState<PlacementConversation[]>([]);
@@ -93,6 +94,7 @@ export function PlacementTestScreen() {
   const [introTrackWidth, setIntroTrackWidth] = useState(0);
   const delayedPlaybackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const calculationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isSavingResultRef = useRef(false);
   const resultReveal = useRef(new Animated.Value(0)).current;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -230,7 +232,7 @@ export function PlacementTestScreen() {
     };
   }, []);
 
-  const submitConversation = () => {
+  const submitConversation = async () => {
     if (!conversation) {
       return;
     }
@@ -270,9 +272,23 @@ export function PlacementTestScreen() {
       return;
     }
     if (typeof outcome.level === 'number') {
+      if (isSavingResultRef.current) return;
+      isSavingResultRef.current = true;
       const level = outcome.level;
-      posthog.capture('placement_test_completed', { result_level: level });
       setIsCalculating(true);
+      try {
+        await savePlacementResult(level, user?.id ?? null);
+      } catch (saveError) {
+        isSavingResultRef.current = false;
+        setIsCalculating(false);
+        console.warn('[placement-test] failed to save result', saveError);
+        Alert.alert(
+          'แบบทดสอบวัดระดับ',
+          'ไม่สามารถบันทึกผลการวัดระดับได้ กรุณาลองอีกครั้ง'
+        );
+        return;
+      }
+      posthog.capture('placement_test_completed', { result_level: level });
       setIsResultLessonLoading(true);
       setResultLessonId(null);
 
@@ -335,7 +351,7 @@ export function PlacementTestScreen() {
       return;
     }
 
-    submitConversation();
+    void submitConversation();
   };
 
   return (

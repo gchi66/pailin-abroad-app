@@ -22,6 +22,7 @@ import {
   syncRevenueCatUser,
 } from '@/src/lib/revenuecat';
 import { clearResolvedLessonCache } from '@/src/api/lessons';
+import { transferGuestPlacementResult } from '@/src/api/placement-test';
 import { clearPathwayDataPrefetch, prefetchPathwayData } from '@/src/api/pathway-prefetch';
 import { supabase } from '@/src/lib/supabase';
 import { posthog } from '@/src/config/posthog';
@@ -778,6 +779,13 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
       } else {
         clearPathwayDataPrefetch();
       }
+      if (nextSession?.user.id) {
+        try {
+          await transferGuestPlacementResult(nextSession.user.id);
+        } catch (transferError) {
+          console.warn('[placement-test] could not transfer guest result', transferError);
+        }
+      }
       await fetchProfile(nextSession?.user ?? null, { background: false });
       if (isMounted) {
         setIsLoading(false);
@@ -860,6 +868,13 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
       setIsLoading(true);
       void (async () => {
         const primaryLoadStartedAt = Date.now();
+        if (authenticatedUser?.id) {
+          try {
+            await transferGuestPlacementResult(authenticatedUser.id);
+          } catch (transferError) {
+            console.warn('[placement-test] could not transfer guest result', transferError);
+          }
+        }
         await fetchProfile(authenticatedUser);
         if (isMounted) {
           setIsLoading(false);
