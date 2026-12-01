@@ -425,6 +425,7 @@ const buildSentenceTransformComparisonRuns = (source: string, correction: string
 };
 
 export function PracticeAnswerFooter({
+  checkButtonColor,
   disabled = false,
   error,
   feedback,
@@ -437,6 +438,7 @@ export function PracticeAnswerFooter({
   status,
   style,
 }: {
+  checkButtonColor?: string;
   disabled?: boolean;
   error?: string | null;
   feedback?: string | null;
@@ -524,6 +526,7 @@ export function PracticeAnswerFooter({
         style={({ pressed }) => [
           styles.primaryButton,
           visibleStatus === 'idle' && !isDisabled ? styles.checkButton : null,
+          visibleStatus === 'idle' && !isDisabled && checkButtonColor ? { backgroundColor: checkButtonColor } : null,
           visibleStatus === 'idle' && isDisabled ? styles.disabledButton : null,
           isCorrect ? styles.continueButton : null,
           isIncorrect ? styles.clearButton : null,
@@ -536,6 +539,7 @@ export function PracticeAnswerFooter({
             styles.primaryButtonText,
             visibleStatus === 'idle' && isDisabled ? styles.disabledButtonText : null,
             visibleStatus === 'idle' && !isDisabled ? styles.lightButtonText : null,
+            visibleStatus === 'idle' && !isDisabled && checkButtonColor ? { color: practiceColors.text } : null,
           ]}>
           {primaryLabel}
         </AppText>

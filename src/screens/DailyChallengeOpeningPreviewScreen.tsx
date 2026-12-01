@@ -1,95 +1,110 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter } from 'expo-router';
-import React from 'react';
-import { Alert, Image, ScrollView, StyleSheet, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Image, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
 
-import pailinThumbsUp from '@/assets/images/pailin-blue-circle-thumbs-up.webp';
+import challengeHeader from '@/assets/images/daily-challenge/challenge-header.webp';
+import streakLightning from '@/assets/images/daily-challenge/challenge-streak-lightning.png';
+import { fetchUserLearningLevelState, fetchUserStats, type UserStats } from '@/src/api/user';
 import { AppText } from '@/src/components/ui/AppText';
 import { Button } from '@/src/components/ui/Button';
-import { Card } from '@/src/components/ui/Card';
+import { LanguageToggle } from '@/src/components/ui/LanguageToggle';
 import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
 import { ResponsivePageShell } from '@/src/components/ui/ResponsivePageShell';
+import { useAppSession } from '@/src/context/app-session-context';
 import { useUiLanguage } from '@/src/context/ui-language-context';
 import { theme } from '@/src/theme/theme';
+
+const BLUE = '#3CBFF2';
+const DAY_LABELS_EN = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+const DAY_LABELS_TH = ['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'];
 
 export function DailyChallengeOpeningPreviewScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const { uiLanguage } = useUiLanguage();
+  const { user } = useAppSession();
   const isThai = uiLanguage === 'th';
+  const [stats, setStats] = useState<UserStats | null>(null);
+  const [currentLevel, setCurrentLevel] = useState<number | null>(null);
+  const todayIndex = (new Date().getDay() + 6) % 7;
+  const checkedBeforeToday = Math.min(todayIndex, Math.max(0, (stats?.daily_streak ?? 0) - (stats?.daily_streak_checked_in_today ? 1 : 0)));
+  const stage = currentLevel === null ? null : currentLevel <= 4 ? 'Beginner' : currentLevel <= 8 ? 'Intermediate' : currentLevel <= 12 ? 'Advanced' : 'Expert';
+  const stageTh = stage === 'Beginner' ? 'ระดับเริ่มต้น' : stage === 'Intermediate' ? 'ระดับกลาง' : stage === 'Advanced' ? 'ระดับสูง' : stage === 'Expert' ? 'ระดับเชี่ยวชาญ' : null;
+  const heroWidth = Math.min(width - 48, 420);
+
+  useEffect(() => {
+    let active = true;
+    fetchUserStats().then((value) => { if (active) setStats(value); }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    fetchUserLearningLevelState(user.id).then(({ currentLevel: level }) => { if (active) setCurrentLevel(level); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [user?.id]);
 
   return (
     <View style={styles.screen}>
-      <ScrollView
-        bounces={false}
-        contentContainerStyle={[
-          styles.content,
-          { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 28 },
-        ]}
-        showsVerticalScrollIndicator={false}>
+      <ScrollView bounces={false} contentContainerStyle={[styles.content, { paddingTop: insets.top + 4, paddingBottom: insets.bottom + 24 }]} showsVerticalScrollIndicator={false}>
         <ResponsivePageShell style={styles.pageShell}>
           <View style={styles.header}>
-            <AppText language="en" variant="caption" style={styles.headerLabel}>
-              DAILY CHALLENGE
-            </AppText>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={isThai ? 'ปิด Daily Challenge' : 'Close Daily Challenge'}
-              hitSlop={12}
-              onPress={() => router.replace('/(tabs)/account/profile')}
-              style={styles.closeButton}>
-              <MaterialIcons name="close" size={25} color={theme.colors.text} />
+            <LanguageToggle />
+            <Pressable motionDisabled accessibilityRole="button" accessibilityLabel={isThai ? 'ปิด Daily Challenge' : 'Close Daily Challenge'} hitSlop={10} onPress={() => router.replace('/(tabs)/account/profile')} style={styles.closeButton}>
+              <MaterialIcons name="close" size={30} color={theme.colors.text} />
             </Pressable>
           </View>
 
-          <View style={styles.heroWrap}>
-            <Card insetBorder padding="lg" style={styles.heroCard}>
-              <Image source={pailinThumbsUp} style={styles.pailinImage} resizeMode="contain" />
-              <AppText language={uiLanguage} variant="title" style={styles.title}>
-                {isThai ? 'พร้อมสำหรับ Daily Challenge วันนี้ไหม?' : "Ready for today's Daily Challenge?"}
-              </AppText>
-              <AppText language={uiLanguage} variant="body" style={styles.description}>
-                {isThai
-                  ? 'ตอบคำถามสั้น ๆ 5 ข้อที่เหมาะกับระดับของคุณ เพื่อฝึกภาษาอังกฤษและรักษาสตรีค'
-                  : 'Answer five quick questions chosen for your level. Practice your English and keep your streak going.'}
-              </AppText>
-
-              <View style={styles.steps} accessibilityLabel={isThai ? 'คำถาม 5 ข้อ' : 'Five questions'}>
-                {[1, 2, 3, 4, 5].map((number) => (
-                  <View key={number} style={styles.stepCircle}>
-                    <AppText language="en" variant="caption" style={styles.stepNumber}>
-                      {number}
-                    </AppText>
-                  </View>
-                ))}
-              </View>
-
-              <View style={styles.deadlineRow}>
-                <MaterialIcons name="schedule" size={21} color={theme.colors.text} />
-                <AppText language={uiLanguage} variant="caption" style={styles.deadlineText}>
-                  {isThai
-                    ? 'ทำให้เสร็จก่อน 22:00 น. เพื่อรักษาสตรีควันนี้'
-                    : 'Finish by 10 PM to keep today’s streak.'}
-                </AppText>
-              </View>
-
-              <Button
-                title={isThai ? 'เริ่ม Daily Challenge' : 'Start Daily Challenge'}
-                language={uiLanguage}
-                onPress={() => Alert.alert(
-                  isThai ? 'ตัวอย่าง Daily Challenge' : 'Daily Challenge preview',
-                  isThai ? 'หน้าคำถามจะเพิ่มเข้ามาในขั้นตอนถัดไป' : 'The question screen will be added next.'
-                )}
-                style={styles.startButton}
-              />
-            </Card>
-
-            <AppText language={uiLanguage} variant="muted" style={styles.afterCopy}>
-              {isThai
-                ? 'ทำเสร็จแล้ว ไปเรียนบทต่อไปกันนะ'
-                : 'When you finish, keep learning with your next lesson.'}
+          <View style={[styles.hero, { height: heroWidth * 0.9 }]}>
+            <AppText language={uiLanguage} variant="title" style={styles.title}>Daily Challenge</AppText>
+            <Svg width={Math.min(heroWidth - 42, 320)} height={19} viewBox="0 0 360 19" style={styles.titleUnderline} accessibilityElementsHidden>
+              <Path d="M1 15 C48 3 114 3 179 5 C248 7 318 12 359 17 C294 13 226 11 161 11 C92 10 37 13 1 17 Z" fill={BLUE} />
+            </Svg>
+            <AppText language={uiLanguage} variant="body" style={styles.description}>
+              {isThai ? 'ฝึกภาษาอังกฤษสั้น ๆ 5 ข้อ เพื่อพัฒนาทักษะของคุณ!' : 'A quick 5-question practice to keep your English sharp!'}
             </AppText>
+            <Image source={challengeHeader} resizeMode="contain" style={styles.heroImage} />
+          </View>
+
+          <View style={styles.streakCard}>
+            <View style={styles.streakTitleRow}>
+              <AppText language={uiLanguage} variant="title" style={styles.streakTitle}>
+                {isThai ? `สตรีค ${stats?.daily_streak ?? 0} วัน!` : `${stats?.daily_streak ?? 0}-day streak!`}
+              </AppText>
+              <Image source={streakLightning} style={styles.lightning} resizeMode="contain" />
+            </View>
+            <AppText language={uiLanguage} variant="body" style={styles.streakDescription}>
+              {isThai ? 'ทำชาเลนจ์วันนี้ให้เสร็จ เพื่อรักษาสตรีคของคุณ!' : 'Complete today’s challenge to keep it going!'}
+            </AppText>
+            <View style={styles.daysRow}>
+              {DAY_LABELS_EN.map((day, index) => {
+                const done = index < todayIndex && index >= todayIndex - checkedBeforeToday;
+                const current = index === todayIndex;
+                return (
+                  <View key={index} style={styles.dayColumn}>
+                    <AppText language={uiLanguage} variant="caption" style={styles.dayLabel}>{isThai ? DAY_LABELS_TH[index] : day}</AppText>
+                    <View style={[styles.dayCircle, done && styles.doneCircle, current && styles.todayCircle]}>
+                      {done ? <MaterialIcons name="check" size={27} color={theme.colors.text} /> : null}
+                      {current ? <MaterialIcons name="star" size={28} color={BLUE} /> : null}
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+
+          <View style={styles.footer}>
+            <View style={styles.metaRow}>
+              <MaterialIcons name="signal-cellular-alt" size={18} color="#999" />
+              <AppText language={uiLanguage} variant="caption" style={styles.metaText}>{isThai ? stageTh ?? 'ระดับ' : stage ?? 'Level'}</AppText>
+              <AppText language={uiLanguage} variant="caption" style={[styles.metaText, styles.duration]}>{isThai ? '‹ 2 นาที' : '‹ 2 minutes'}</AppText>
+            </View>
+            <Button title={isThai ? 'เริ่ม' : 'BEGIN'} language={uiLanguage} onPress={() => router.push('/daily-challenge')} style={styles.beginButton} textStyle={styles.beginText} />
           </View>
         </ResponsivePageShell>
       </ScrollView>
@@ -100,53 +115,29 @@ export function DailyChallengeOpeningPreviewScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: theme.colors.background },
   content: { flexGrow: 1 },
-  pageShell: { flex: 1, paddingHorizontal: theme.spacing.md },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  headerLabel: { fontSize: 14, fontWeight: '700', letterSpacing: 1.1 },
-  closeButton: {
-    width: 42,
-    height: 42,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: theme.colors.border,
-    borderRadius: 21,
-    backgroundColor: theme.colors.surface,
-  },
-  heroWrap: { flex: 1, justifyContent: 'center', paddingVertical: theme.spacing.lg },
-  heroCard: {
-    alignItems: 'center',
-    gap: theme.spacing.md,
-    borderWidth: 2,
-    borderRadius: theme.radii.lg,
-    paddingVertical: theme.spacing.xl,
-  },
-  pailinImage: { width: 170, height: 170 },
-  title: { fontSize: 27, lineHeight: 36, textAlign: 'center', fontWeight: '700' },
-  description: { fontSize: 15, lineHeight: 24, textAlign: 'center', maxWidth: 350 },
-  steps: { flexDirection: 'row', gap: 10, marginVertical: theme.spacing.sm },
-  stepCircle: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    borderWidth: 1.5,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.accentMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepNumber: { fontSize: 16, fontWeight: '700' },
-  deadlineRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: theme.colors.warningSurface,
-    borderRadius: theme.radii.md,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: 12,
-    alignSelf: 'stretch',
-  },
-  deadlineText: { flex: 1, fontSize: 13, lineHeight: 19 },
-  startButton: { alignSelf: 'stretch', marginTop: theme.spacing.sm },
-  afterCopy: { marginTop: theme.spacing.lg, textAlign: 'center' },
+  pageShell: { flex: 1, paddingHorizontal: 24 },
+  header: { height: 52, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8 },
+  closeButton: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  hero: { width: '100%', maxWidth: 420, alignSelf: 'center', position: 'relative', marginTop: 8 },
+  title: { fontSize: 35, lineHeight: 45, fontWeight: '700', zIndex: 2 },
+  titleUnderline: { position: 'absolute', top: 35, left: 8 },
+  description: { position: 'absolute', top: 73, left: 0, width: '53%', fontSize: 17, lineHeight: 26, fontWeight: '600', zIndex: 2 },
+  heroImage: { position: 'absolute', width: '100%', height: '83%', left: 0, bottom: 16 },
+  streakCard: { backgroundColor: '#EBFFCA', borderWidth: 1.5, borderColor: theme.colors.text, borderRadius: 10, boxShadow: '5px 6px 0px #1E1E1E', paddingHorizontal: 18, paddingTop: 20, paddingBottom: 22, marginTop: 24 },
+  streakTitleRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10 },
+  streakTitle: { fontSize: 27, lineHeight: 35, fontWeight: '700' },
+  lightning: { width: 36, height: 36 },
+  streakDescription: { textAlign: 'center', fontSize: 14, lineHeight: 22, marginTop: 2 },
+  daysRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 15 },
+  dayColumn: { alignItems: 'center', gap: 9, flex: 1 },
+  dayLabel: { color: '#777', fontSize: 13, lineHeight: 18 },
+  dayCircle: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#FFF', borderWidth: 1, borderColor: '#D2D2D2', borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center' },
+  doneCircle: { backgroundColor: '#BBE97A', borderColor: theme.colors.text, borderWidth: 1.5, borderStyle: 'solid' },
+  todayCircle: { borderColor: BLUE, borderWidth: 2, borderStyle: 'solid' },
+  footer: { marginTop: 'auto', paddingTop: 30, gap: 22 },
+  metaRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5 },
+  metaText: { color: '#666', fontSize: 14, lineHeight: 20 },
+  duration: { marginLeft: 20 },
+  beginButton: { backgroundColor: BLUE, borderColor: theme.colors.text, borderWidth: 1.5, borderRadius: 100, minHeight: 50, boxShadow: 'none' },
+  beginText: { color: theme.colors.text, fontSize: 14, fontWeight: '700' },
 });
