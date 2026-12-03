@@ -7,7 +7,7 @@ import Svg, { Path } from 'react-native-svg';
 
 import challengeHeader from '@/assets/images/daily-challenge/challenge-header.webp';
 import streakLightning from '@/assets/images/daily-challenge/challenge-streak-lightning.png';
-import { fetchUserLearningLevelState, fetchUserStats, type UserStats } from '@/src/api/user';
+import { fetchDailyStreak, fetchUserLearningLevelState, type DailyStreakResponse } from '@/src/api/user';
 import { AppText } from '@/src/components/ui/AppText';
 import { Button } from '@/src/components/ui/Button';
 import { LanguageToggle } from '@/src/components/ui/LanguageToggle';
@@ -21,24 +21,27 @@ const BLUE = '#3CBFF2';
 const DAY_LABELS_EN = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const DAY_LABELS_TH = ['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'];
 
-export function DailyChallengeOpeningPreviewScreen() {
+export function DailyChallengeOpeningPreviewScreen({ preview = true }: { preview?: boolean }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const { uiLanguage } = useUiLanguage();
   const { user } = useAppSession();
   const isThai = uiLanguage === 'th';
-  const [stats, setStats] = useState<UserStats | null>(null);
+  const [stats, setStats] = useState<DailyStreakResponse | null>(null);
   const [currentLevel, setCurrentLevel] = useState<number | null>(null);
-  const todayIndex = (new Date().getDay() + 6) % 7;
-  const checkedBeforeToday = Math.min(todayIndex, Math.max(0, (stats?.daily_streak ?? 0) - (stats?.daily_streak_checked_in_today ? 1 : 0)));
+  const today = stats?.opened_on ?? new Date().toISOString().slice(0, 10);
+  const todayDate = new Date(`${today}T12:00:00Z`);
+  const todayIndex = (todayDate.getUTCDay() + 6) % 7;
+  const checkedDates = new Set(stats?.week_completed_dates ?? []);
+  const streakCount = stats?.checked_in_today ? stats.daily_streak : Math.max(0, (stats?.streak_if_completed_today ?? 1) - 1);
   const stage = currentLevel === null ? null : currentLevel <= 4 ? 'Beginner' : currentLevel <= 8 ? 'Intermediate' : currentLevel <= 12 ? 'Advanced' : 'Expert';
   const stageTh = stage === 'Beginner' ? 'ระดับเริ่มต้น' : stage === 'Intermediate' ? 'ระดับกลาง' : stage === 'Advanced' ? 'ระดับสูง' : stage === 'Expert' ? 'ระดับเชี่ยวชาญ' : null;
   const heroWidth = Math.min(width - 48, 420);
 
   useEffect(() => {
     let active = true;
-    fetchUserStats().then((value) => { if (active) setStats(value); }).catch(() => undefined);
+    fetchDailyStreak().then((value) => { if (active) setStats(value); }).catch(() => undefined);
     return () => { active = false; };
   }, []);
 
@@ -55,7 +58,7 @@ export function DailyChallengeOpeningPreviewScreen() {
         <ResponsivePageShell style={styles.pageShell}>
           <View style={styles.header}>
             <LanguageToggle />
-            <Pressable motionDisabled accessibilityRole="button" accessibilityLabel={isThai ? 'ปิด Daily Challenge' : 'Close Daily Challenge'} hitSlop={10} onPress={() => router.replace('/(tabs)/account/profile')} style={styles.closeButton}>
+            <Pressable motionDisabled accessibilityRole="button" accessibilityLabel={isThai ? 'ปิด Daily Challenge' : 'Close Daily Challenge'} hitSlop={10} onPress={() => router.replace(preview ? '/(tabs)/account/profile' : '/(tabs)')} style={styles.closeButton}>
               <MaterialIcons name="close" size={30} color={theme.colors.text} />
             </Pressable>
           </View>
@@ -74,23 +77,27 @@ export function DailyChallengeOpeningPreviewScreen() {
           <View style={styles.streakCard}>
             <View style={styles.streakTitleRow}>
               <AppText language={uiLanguage} variant="title" style={styles.streakTitle}>
-                {isThai ? `สตรีค ${stats?.daily_streak ?? 0} วัน!` : `${stats?.daily_streak ?? 0}-day streak!`}
+                {isThai ? `สตรีค ${streakCount} วัน!` : `${streakCount}-day streak!`}
               </AppText>
               <Image source={streakLightning} style={styles.lightning} resizeMode="contain" />
             </View>
             <AppText language={uiLanguage} variant="body" style={styles.streakDescription}>
-              {isThai ? 'ทำชาเลนจ์วันนี้ให้เสร็จ เพื่อรักษาสตรีคของคุณ!' : 'Complete today’s challenge to keep it going!'}
+              {stats?.checked_in_today
+                ? (isThai ? 'นับการเรียนของวันนี้แล้ว! มาลองทำชาเลนจ์กัน' : 'Today’s learning has been counted! Try the challenge too.')
+                : (isThai ? 'ทำชาเลนจ์วันนี้ให้เสร็จ เพื่อรักษาสตรีคของคุณ!' : 'Complete today’s challenge to keep it going!')}
             </AppText>
             <View style={styles.daysRow}>
               {DAY_LABELS_EN.map((day, index) => {
-                const done = index < todayIndex && index >= todayIndex - checkedBeforeToday;
+                const date = new Date(todayDate);
+                date.setUTCDate(todayDate.getUTCDate() + index - todayIndex);
+                const done = checkedDates.has(date.toISOString().slice(0, 10));
                 const current = index === todayIndex;
                 return (
                   <View key={index} style={styles.dayColumn}>
                     <AppText language={uiLanguage} variant="caption" style={styles.dayLabel}>{isThai ? DAY_LABELS_TH[index] : day}</AppText>
                     <View style={[styles.dayCircle, done && styles.doneCircle, current && styles.todayCircle]}>
                       {done ? <MaterialIcons name="check" size={27} color={theme.colors.text} /> : null}
-                      {current ? <MaterialIcons name="star" size={28} color={BLUE} /> : null}
+                      {current && !done ? <MaterialIcons name="star" size={28} color={BLUE} /> : null}
                     </View>
                   </View>
                 );
@@ -104,7 +111,7 @@ export function DailyChallengeOpeningPreviewScreen() {
               <AppText language={uiLanguage} variant="caption" style={styles.metaText}>{isThai ? stageTh ?? 'ระดับ' : stage ?? 'Level'}</AppText>
               <AppText language={uiLanguage} variant="caption" style={[styles.metaText, styles.duration]}>{isThai ? '‹ 2 นาที' : '‹ 2 minutes'}</AppText>
             </View>
-            <Button title={isThai ? 'เริ่ม' : 'BEGIN'} language={uiLanguage} onPress={() => router.push('/daily-challenge')} style={styles.beginButton} textStyle={styles.beginText} />
+            <Button title={isThai ? 'เริ่ม' : 'BEGIN'} language={uiLanguage} onPress={() => router.push(preview ? '/daily-challenge-play-preview' : '/daily-challenge')} style={styles.beginButton} textStyle={styles.beginText} />
           </View>
         </ResponsivePageShell>
       </ScrollView>

@@ -7,9 +7,9 @@ import { useUiLanguage } from '@/src/context/ui-language-context';
 import { DailyChallengeScreen } from '@/src/screens/DailyChallengeScreen';
 
 export default function DailyChallengeRoute() {
-  const { isLoading, profile } = useAppSession();
+  const { isLoading, hasMembership } = useAppSession();
   const { uiLanguage } = useUiLanguage();
   if (isLoading) return <PageLoadingState language={uiLanguage} />;
-  if (profile?.is_admin !== true) return <Redirect href="/(tabs)/account/profile" />;
-  return <DailyChallengeScreen preview />;
+  if (!hasMembership) return <Redirect href="/(tabs)" />;
+  return <DailyChallengeScreen />;
 }

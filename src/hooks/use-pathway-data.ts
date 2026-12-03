@@ -15,9 +15,8 @@ import {
   updateUserCurrentLevel,
 } from '@/src/api/user';
 import { getFreePathwaySummary } from '@/src/lib/free-pathway';
+import { comparePathwayLessons, selectPathwayResumeRow } from '@/src/lib/pathway-resume';
 import { LessonListItem } from '@/src/types/lesson';
-
-type StageName = 'Beginner' | 'Intermediate' | 'Advanced' | 'Expert';
 
 export type PathwayLessonState = 'available' | 'completed' | 'locked';
 
@@ -32,7 +31,6 @@ type UsePathwayDataParams = {
   userId?: string | null;
 };
 
-const STAGE_ORDER: StageName[] = ['Beginner', 'Intermediate', 'Advanced', 'Expert'];
 const PATHWAY_TIMING_LABEL = '[pathway-load]';
 const APP_BOOTSTRAP_LABEL = '[app-bootstrap]';
 
@@ -84,21 +82,7 @@ const withRequestTiming = async <T,>(
   }
 };
 
-const compareLessons = (left: LessonListItem, right: LessonListItem) => {
-  const leftStageIndex = STAGE_ORDER.indexOf((left.stage ?? 'Beginner') as StageName);
-  const rightStageIndex = STAGE_ORDER.indexOf((right.stage ?? 'Beginner') as StageName);
-  const stageOrder = leftStageIndex - rightStageIndex;
-  if (stageOrder !== 0) {
-    return stageOrder;
-  }
-
-  const levelOrder = (left.level ?? Number.MAX_SAFE_INTEGER) - (right.level ?? Number.MAX_SAFE_INTEGER);
-  if (levelOrder !== 0) {
-    return levelOrder;
-  }
-
-  return (left.lesson_order ?? Number.MAX_SAFE_INTEGER) - (right.lesson_order ?? Number.MAX_SAFE_INTEGER);
-};
+const compareLessons = comparePathwayLessons;
 
 const isLessonListItem = (value: unknown): value is LessonListItem => {
   if (!value || typeof value !== 'object') {
@@ -492,42 +476,7 @@ export function usePathwayData({ enabled = true, hasMembership, userId = null }:
     }, []);
   }, [completedIds, firstLessonIds, hasMembership, lessonSequence]);
 
-  const resumeRow = useMemo(() => {
-    const pathwayIndexByLessonId = new Map(pathwayRows.map((row, index) => [row.lesson.id, index] as const));
-    const recentLessonIds = Object.entries(lessonEngagements)
-      .sort((left, right) => {
-        const leftTime = Date.parse(left[1]);
-        const rightTime = Date.parse(right[1]);
-        return rightTime - leftTime;
-      })
-      .map(([lessonId]) => lessonId);
-
-    for (const lessonId of recentLessonIds) {
-      const rowIndex = pathwayIndexByLessonId.get(lessonId);
-      if (rowIndex == null) {
-        continue;
-      }
-
-      const row = pathwayRows[rowIndex];
-      if (!row) {
-        continue;
-      }
-
-      if (row.state === 'available') {
-        return row;
-      }
-
-      if (row.state === 'locked') {
-        continue;
-      }
-
-      return pathwayRows.slice(rowIndex + 1).find((candidate) => candidate.state === 'available')
-        ?? pathwayRows.find((candidate) => candidate.state === 'available')
-        ?? null;
-    }
-
-    return pathwayRows.find((row) => row.state === 'available') ?? null;
-  }, [lessonEngagements, pathwayRows]);
+  const resumeRow = useMemo(() => selectPathwayResumeRow(pathwayRows, lessonEngagements), [lessonEngagements, pathwayRows]);
 
   const selectedCardRow = useMemo(
     () => hasMembership ? resumeRow : getFreePathwaySummary(pathwayRows, freeLessonIds, resumeRow).nextLesson,

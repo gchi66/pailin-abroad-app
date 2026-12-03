@@ -1,658 +1,127 @@
-import React, { useMemo } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { useRouter } from 'expo-router';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useMemo, useState } from 'react';
+import { ScrollView, StyleSheet, View, type DimensionValue } from 'react-native';
 
+import { fetchDailyChallengeStatus } from '@/src/api/daily-challenge';
 import { prefetchResolvedLesson } from '@/src/api/lessons';
+import { fetchDailyStreak, type DailyStreakResponse } from '@/src/api/user';
 import { FLOATING_TAB_BAR_PAGE_BOTTOM_PADDING } from '@/src/components/navigation/layout';
 import { ResourcePageHeader } from '@/src/components/resources/ResourcePageHeader';
 import { AppText } from '@/src/components/ui/AppText';
-import { Card } from '@/src/components/ui/Card';
-import { NeoShadowPressable } from '@/src/components/ui/NeoShadowPressable';
+import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
 import { PageLoadingState } from '@/src/components/ui/PageLoadingState';
-import { Stack } from '@/src/components/ui/Stack';
 import { ResponsivePageShell } from '@/src/components/ui/ResponsivePageShell';
 import { useAppSession } from '@/src/context/app-session-context';
 import { useUiLanguage } from '@/src/context/ui-language-context';
-import { PathwayLessonRow, usePathwayData } from '@/src/hooks/use-pathway-data';
+import { usePathwayData } from '@/src/hooks/use-pathway-data';
+import { setLessonLibrarySelection } from '@/src/lib/lesson-library-selection';
 import { theme } from '@/src/theme/theme';
-import { LessonListItem } from '@/src/types/lesson';
+import type { LessonListItem } from '@/src/types/lesson';
 
-type UiLanguage = 'en' | 'th';
+const STAGES = ['Beginner', 'Intermediate', 'Advanced', 'Expert'] as const;
+const DAYS_EN = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+const DAYS_TH = ['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'];
 
-type StageBreakdownRow = {
-  stage: string;
-  completedCount: number;
-  totalCount: number;
-  percent: number;
-};
-
-type ProgressContext = {
-  stage: string | null;
-  level: number | null;
-  levelCompletedCount: number;
-  levelTotalCount: number;
-  levelPercent: number;
-};
-
-const STAGE_ORDER = ['Beginner', 'Intermediate', 'Advanced', 'Expert'] as const;
-
-const pickText = (preferred: string | null, fallback: string | null, emptyFallback = '') => {
-  const preferredText = preferred?.trim();
-  if (preferredText) {
-    return preferredText;
-  }
-
-  const fallbackText = fallback?.trim();
-  if (fallbackText) {
-    return fallbackText;
-  }
-
-  return emptyFallback;
-};
-
-const getLessonTitle = (lesson: LessonListItem, uiLanguage: UiLanguage, emptyFallback: string) =>
-  uiLanguage === 'th'
-    ? pickText(lesson.title_th, lesson.title, emptyFallback)
-    : pickText(lesson.title, lesson.title_th, emptyFallback);
-
-const getLessonFocus = (lesson: LessonListItem, uiLanguage: UiLanguage) =>
-  uiLanguage === 'th' ? pickText(lesson.focus_th, lesson.focus) : pickText(lesson.focus, lesson.focus_th);
-
-const isCheckpointLesson = (lesson: LessonListItem) =>
-  [lesson.title, lesson.title_th].some((value) => String(value ?? '').toLowerCase().includes('checkpoint'));
-
-const getLessonNumber = (lesson: LessonListItem) => {
-  if (typeof lesson.level === 'number' && isCheckpointLesson(lesson)) {
-    return `${lesson.level}.chp`;
-  }
-
-  if (typeof lesson.level === 'number' && typeof lesson.lesson_order === 'number') {
-    return `${lesson.level}.${lesson.lesson_order}`;
-  }
-
-  return '–';
-};
-
-const getStageLabel = (stage: string | null, uiLanguage: UiLanguage) => {
-  if (!stage?.trim()) {
-    return uiLanguage === 'th' ? 'เส้นทางหลัก' : 'Main pathway';
-  }
-
-  const normalizedStage = stage.trim();
-
-  if (uiLanguage === 'th') {
-    const stageMap: Record<string, string> = {
-      Beginner: 'ระดับเริ่มต้น',
-      Intermediate: 'ระดับกลาง',
-      Advanced: 'ระดับสูง',
-      Expert: 'ระดับเชี่ยวชาญ',
-    };
-
-    return stageMap[normalizedStage] || normalizedStage;
-  }
-
-  return normalizedStage;
-};
-
-const getLevelLabel = (level: number, uiLanguage: UiLanguage) =>
-  uiLanguage === 'th' ? `เลเวล ${level}` : `Level ${level}`;
-
-const getProgressContext = (
-  pathwayRows: PathwayLessonRow[],
-  allLessons: LessonListItem[],
-  completedLessons: LessonListItem[],
-  resumeRow: PathwayLessonRow | null,
-): ProgressContext => {
-  const anchorLesson = resumeRow?.lesson ?? pathwayRows[pathwayRows.length - 1]?.lesson ?? null;
-  const anchorStage = anchorLesson?.stage ?? null;
-  const anchorLevel = anchorLesson?.level ?? null;
-  const levelLessons = allLessons.filter((lesson) => lesson.stage === anchorStage && lesson.level === anchorLevel);
-  const completedIds = new Set(
-    completedLessons
-      .filter((lesson) => lesson.stage === anchorStage && lesson.level === anchorLevel)
-      .map((lesson) => lesson.id),
-  );
-  const levelCompletedCount = levelLessons.filter((lesson) => completedIds.has(lesson.id)).length;
-  const levelTotalCount = levelLessons.length;
-  const levelPercent = levelTotalCount > 0 ? Math.round((levelCompletedCount / levelTotalCount) * 100) : 0;
-
-  return {
-    stage: anchorStage?.trim() || null,
-    level: anchorLevel,
-    levelCompletedCount,
-    levelTotalCount,
-    levelPercent,
-  };
-};
-
-const getStageBreakdown = (allLessons: LessonListItem[], completedLessons: LessonListItem[]) => {
-  const completedIds = new Set(completedLessons.map((lesson) => lesson.id));
-
-  return STAGE_ORDER.map((stage) => {
-    const stageLessons = allLessons.filter((lesson) => lesson.stage === stage);
-    const completedCount = stageLessons.filter((lesson) => completedIds.has(lesson.id)).length;
-    const totalCount = stageLessons.length;
-    const percent = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
-
-    return {
-      stage,
-      completedCount,
-      totalCount,
-      percent,
-    } satisfies StageBreakdownRow;
+function weekDates(today: string) {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(today) ? new Date(today + 'T12:00:00Z') : new Date();
+  const monday = new Date(day);
+  monday.setUTCDate(day.getUTCDate() - (day.getUTCDay() + 6) % 7);
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(monday);
+    date.setUTCDate(date.getUTCDate() + index);
+    return date.toISOString().slice(0, 10);
   });
-};
+}
 
-const formatLearningSince = (value: string | null, uiLanguage: UiLanguage) => {
-  if (!value) {
-    return uiLanguage === 'th' ? 'เพิ่งเริ่มในแอป' : 'Recently';
-  }
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-
-  return date.toLocaleDateString(uiLanguage === 'th' ? 'th-TH-u-ca-gregory' : 'en-US', {
-    month: 'short',
-    year: 'numeric',
-  });
-};
-
-const getCopy = (uiLanguage: UiLanguage) => {
-  if (uiLanguage === 'th') {
-    return {
-      title: 'ความคืบหน้าการเรียน',
-      currentStage: 'สเตจปัจจุบัน',
-      learningSince: 'เริ่มเรียนเมื่อ',
-      lessonsCompleted: 'บทเรียนที่จบ',
-      levelsCompleted: 'เลเวลที่จบ',
-      dailyStreak: 'สตรีคประจำวัน',
-      stageBreakdown: 'ภาพรวมแต่ละสเตจ',
-      recentLessons: 'บทเรียนล่าสุด',
-      untitledLesson: 'ไม่มีชื่อบทเรียน',
-      fallbackStage: 'เส้นทางหลัก',
-      loading: 'กำลังโหลดข้อมูลความคืบหน้า...',
-    };
-  }
-
-  return {
-    title: 'Learning Progress',
-    currentStage: 'Current stage',
-    learningSince: 'Learning since',
-    lessonsCompleted: 'Lessons completed',
-    levelsCompleted: 'Levels\ncompleted',
-    dailyStreak: 'Day\nstreak',
-    stageBreakdown: 'Stage breakdown',
-    recentLessons: 'Recent lessons',
-    untitledLesson: 'Untitled lesson',
-    fallbackStage: 'Main pathway',
-    loading: 'Loading your progress...',
-  };
-};
+function lessonNumber(lesson: LessonListItem) {
+  if (lesson.level == null) return '–';
+  if ([lesson.title, lesson.title_th].some((value) => String(value ?? '').toLowerCase().includes('checkpoint'))) return lesson.level + '.chp';
+  return lesson.lesson_order == null ? '–' : lesson.level + '.' + lesson.lesson_order;
+}
 
 export function LearningProgressScreen() {
   const router = useRouter();
   const { uiLanguage } = useUiLanguage();
-  const { hasAccount, hasMembership, profile, user } = useAppSession();
-  const copy = getCopy(uiLanguage);
-  const {
-    allLessons,
-    completedLessons,
-    completedProgress,
-    isCompletedProgressLoading,
-    isLessonIndexLoading,
-    isLoading,
-    isStatsLoading,
-    pathwayRows,
-    resumeRow,
-    stats,
-  } = usePathwayData({
-    enabled: hasAccount,
-    hasMembership,
-    userId: user?.id ?? null,
-  });
+  const { hasAccount, hasMembership, user } = useAppSession();
+  const th = uiLanguage === 'th';
+  const { allLessons, completedLessons, completedProgress, isLoading, isCompletedProgressLoading,
+    isLessonIndexLoading, pathwayRows, resumeRow, stats } = usePathwayData({ enabled: hasAccount, hasMembership, userId: user?.id ?? null });
+  const [streak, setStreak] = useState<DailyStreakResponse | null>(null);
+  const [challengeCompleted, setChallengeCompleted] = useState(false);
 
-  const progressContext = useMemo(
-    () => getProgressContext(pathwayRows, allLessons, completedLessons, resumeRow),
-    [allLessons, completedLessons, pathwayRows, resumeRow],
-  );
-  const stageBreakdown = useMemo(() => getStageBreakdown(allLessons, completedLessons), [allLessons, completedLessons]);
-  const recentCompleted = useMemo(() => completedProgress.slice(0, 3), [completedProgress]);
-  const dailyStreak = stats?.daily_streak ?? 0;
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    void fetchDailyStreak().then((value) => { if (active) setStreak(value); }).catch(() => undefined);
+    void fetchDailyChallengeStatus().then((value) => { if (active) setChallengeCompleted(value.status === 'completed'); }).catch(() => undefined);
+    return () => { active = false; };
+  }, []));
 
-  const handleOpenLesson = (lesson: LessonListItem) => {
+  const anchor = resumeRow?.lesson ?? pathwayRows[pathwayRows.length - 1]?.lesson ?? null;
+  const stage = anchor?.stage ?? 'Beginner';
+  const level = anchor?.level ?? 1;
+  const completedIds = useMemo(() => new Set(completedLessons.map((lesson) => lesson.id)), [completedLessons]);
+  const levelLessons = allLessons.filter((lesson) => lesson.stage === stage && lesson.level === level);
+  const levelCompleted = levelLessons.filter((lesson) => completedIds.has(lesson.id)).length;
+  const levelPercent = levelLessons.length ? Math.round(levelCompleted / levelLessons.length * 100) : 0;
+  const today = streak?.opened_on ?? new Date().toISOString().slice(0, 10);
+  const checkedDates = new Set(streak?.week_completed_dates ?? []);
+  const todayDone = streak?.checked_in_today ?? false;
+  const streakCount = streak ? todayDone ? streak.daily_streak : Math.max(0, (streak.streak_if_completed_today ?? 1) - 1) : stats.daily_streak;
+  const recent = completedProgress.filter((entry) => entry.lessons).slice(0, 4);
+
+  const openLesson = (lesson: LessonListItem) => {
+    if ((lesson.stage === 'Beginner' || lesson.stage === 'Intermediate' || lesson.stage === 'Advanced' || lesson.stage === 'Expert') && typeof lesson.level === 'number') {
+      setLessonLibrarySelection({ stage: lesson.stage, level: lesson.level });
+    }
     prefetchResolvedLesson(lesson.id, 'en');
-    router.push({
-      pathname: '/lesson-preview/[id]',
-      params: {
-        id: lesson.id,
-        libraryRoute: hasMembership ? 'library' : 'free-library',
-      },
-    });
+    router.push({ pathname: '/lesson-preview/[id]', params: { id: lesson.id, libraryRoute: hasMembership ? 'library' : 'free-library' } });
   };
 
-  const sectionLabel = (label: string, icon?: 'star') => (
-    <View style={styles.sectionLabel}>
-      {icon === 'star' ? (
-        <View style={styles.currentStageIcon} accessible={false}>
-          <MaterialIcons name="star" size={7} color="#FFFFFF" />
+  if (isLoading || isCompletedProgressLoading || isLessonIndexLoading) return <PageLoadingState language={uiLanguage} />;
+
+  return <ScrollView style={s.screen} contentContainerStyle={s.scrollContent}>
+    <ResponsivePageShell style={s.page}>
+      <ResourcePageHeader language={uiLanguage} title={th ? 'ความคืบหน้าการเรียน' : 'Learning Progress'} backLabel={th ? 'เส้นทางการเรียนของฉัน' : 'MY PATHWAY'} onBackPress={() => router.back()} />
+
+      <View style={s.progressCard}>
+        <AppText language={uiLanguage} variant="title" style={s.cardTitle}>{th ? ({ Beginner: 'ระดับเริ่มต้น', Intermediate: 'ระดับกลาง', Advanced: 'ระดับสูง', Expert: 'ระดับเชี่ยวชาญ' } as Record<string, string>)[stage] ?? stage : stage}</AppText>
+        <View style={s.levelRow}><AppText language={uiLanguage} variant="caption" style={s.smallBold}>{th ? 'เลเวล ' : 'Level '}{level}</AppText><AppText language={uiLanguage} variant="caption" style={s.small}>{th ? 'เหลืออีก ' + Math.max(0, levelLessons.length - levelCompleted) + ' บทเรียน' : Math.max(0, levelLessons.length - levelCompleted) + ' lessons left'}</AppText></View>
+        <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: levelPercent }} style={s.track}><View style={[s.fill, { width: (levelPercent + '%') as DimensionValue }]} /></View>
+        <View style={s.metricRow}>
+          <View style={s.metric}><AppText language={uiLanguage} variant="caption" style={s.muted}>{th ? 'บทเรียนที่จบ' : 'Lessons Complete'}</AppText><AppText language={uiLanguage} variant="title" style={s.metricValue}>{stats.lessons_completed}</AppText></View>
+          <View style={s.metric}><AppText language={uiLanguage} variant="caption" style={s.muted}>{th ? 'เลเวลที่จบ' : 'Levels Complete'}</AppText><AppText language={uiLanguage} variant="title" style={s.metricValue}>{stats.levels_completed}</AppText></View>
         </View>
-      ) : null}
-      <AppText language={uiLanguage} variant="caption" style={styles.sectionEyebrow}>
-        {label}
-      </AppText>
-    </View>
-  );
+      </View>
 
-  if (isLoading || isCompletedProgressLoading || isLessonIndexLoading || isStatsLoading) {
-    return <PageLoadingState language={uiLanguage} />;
-  }
+      <View style={s.streakCard}>
+        <View style={s.headingRow}><AppText language={uiLanguage} variant="title" style={s.cardTitle}>{th ? 'สตรีค ' + streakCount + ' วัน' : streakCount + '-Day Streak'}</AppText><Pressable accessibilityRole="link" onPress={() => router.push('/(tabs)/pathway/streak-calendar')}><AppText language={uiLanguage} variant="caption" style={s.link}>{th ? 'ดูปฏิทิน →' : 'View calendar →'}</AppText></Pressable></View>
+        <AppText language={uiLanguage} variant="caption" style={s.muted}>{todayDone ? th ? 'นับการเรียนของวันนี้แล้ว!' : 'Today’s learning has been counted!' : th ? 'ทำชาเลนจ์รายวันหรือเริ่มบทเรียนเพื่อนับสตรีควันนี้!' : 'Complete the daily challenge or begin a lesson to count today!'}</AppText>
+        <View style={s.daysRow}>{weekDates(today).map((date, index) => {
+          const done = checkedDates.has(date); const current = date === today; const missed = date < today && !done;
+          return <View key={date} style={s.dayColumn}><AppText language={uiLanguage} variant="caption" style={[s.dayLabel, current && s.dayLabelCurrent]}>{(th ? DAYS_TH : DAYS_EN)[index]}</AppText><View style={[s.dayCircle, done && s.dayDone, current && (!done || !challengeCompleted) && s.dayCurrent, missed && s.dayMissed, !done && !missed && !current && s.dayFuture]}>{done ? <MaterialIcons name="check" size={25} color={theme.colors.text} /> : missed ? <MaterialIcons name="close" size={20} color="#999" /> : null}</View></View>;
+        })}</View>
+      </View>
 
-  return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.contentContainer}>
-      <ResponsivePageShell>
-        <View style={styles.headerBlock}>
-          <ResourcePageHeader
-            language={uiLanguage}
-            title={copy.title}
-            onBackPress={() => router.back()}
-          />
-        </View>
+      <View style={s.breakdownCard}><AppText language={uiLanguage} variant="title" style={s.cardTitle}>{th ? 'ความคืบหน้าแต่ละระดับ' : 'Stage Breakdown'}</AppText><View style={s.breakdownRows}>{STAGES.map((stageName) => {
+        const stageLessons = allLessons.filter((lesson) => lesson.stage === stageName); const count = stageLessons.filter((lesson) => completedIds.has(lesson.id)).length;
+        return <View key={stageName} style={s.breakdownRow}><AppText language="en" variant="caption" style={s.breakdownName}>{stageName.toUpperCase()}</AppText><View style={s.breakdownTrack}><View style={[s.fill, { width: ((stageLessons.length ? count / stageLessons.length * 100 : 0) + '%') as DimensionValue }]} /></View><AppText language="en" variant="caption" style={s.breakdownCount}>{count}</AppText></View>;
+      })}</View></View>
 
-        <Stack gap="md" style={styles.pageContent}>
-          {sectionLabel(copy.currentStage, 'star')}
-
-          <Card padding="md" radius="sm" style={styles.stageCard}>
-            <View style={styles.stageCardRow}>
-              <View style={styles.stagePrimary}>
-                <AppText language={uiLanguage} variant="body" numberOfLines={1} adjustsFontSizeToFit style={styles.stageValue}>
-                  {getStageLabel(progressContext.stage, uiLanguage)}
-                </AppText>
-                {typeof progressContext.level === 'number' ? (
-                  <View style={styles.levelPill}>
-                    <AppText language={uiLanguage} variant="caption" style={styles.levelPillText}>
-                      {getLevelLabel(progressContext.level, uiLanguage)}
-                    </AppText>
-                  </View>
-                ) : null}
-              </View>
-
-              <View style={styles.sinceBlock}>
-                <AppText language={uiLanguage} variant="caption" style={styles.sinceLabel}>
-                  {copy.learningSince}
-                </AppText>
-                <AppText language={uiLanguage} variant="body" style={styles.sinceValue}>
-                  {formatLearningSince(profile?.created_at ?? null, uiLanguage)}
-                </AppText>
-              </View>
-            </View>
-
-            <View style={styles.currentProgressRow}>
-              <View
-                accessibilityRole="progressbar"
-                accessibilityValue={{ min: 0, max: 100, now: progressContext.levelPercent }}
-                style={styles.progressTrack}>
-                <View style={[styles.progressFill, { width: `${progressContext.levelPercent}%` }]} />
-              </View>
-              <AppText language={uiLanguage} variant="caption" style={styles.currentProgressCount}>
-                {progressContext.levelCompletedCount} / {progressContext.levelTotalCount}
-              </AppText>
-            </View>
-          </Card>
-
-          <View style={styles.metricsGrid}>
-            <Card padding="sm" radius="sm" style={styles.metricCard}>
-              <AppText language={uiLanguage} variant="body" style={styles.metricValue}>
-                {stats?.lessons_completed ?? profile?.lessons_complete ?? completedLessons.length}
-              </AppText>
-              <AppText language={uiLanguage} variant="caption" numberOfLines={2} style={styles.metricLabel}>
-                {copy.lessonsCompleted}
-              </AppText>
-            </Card>
-
-            <Card padding="sm" radius="sm" style={styles.metricCard}>
-              <AppText language={uiLanguage} variant="body" style={styles.metricValue}>
-                {stats?.levels_completed ?? 0}
-              </AppText>
-              <AppText language={uiLanguage} variant="caption" numberOfLines={2} style={styles.metricLabel}>
-                {copy.levelsCompleted}
-              </AppText>
-            </Card>
-
-            <Card padding="sm" radius="sm" style={styles.metricCard}>
-              <AppText language={uiLanguage} variant="body" style={styles.metricValue}>
-                {dailyStreak}
-              </AppText>
-              <AppText language={uiLanguage} variant="caption" numberOfLines={2} style={styles.metricLabel}>
-                {copy.dailyStreak}
-              </AppText>
-            </Card>
-          </View>
-
-          <Stack gap="xs" style={[styles.sectionBlock, styles.stageBreakdownSection]}>
-            {sectionLabel(copy.stageBreakdown)}
-
-            <Stack gap="xs">
-              {stageBreakdown.map((row) => (
-                <View key={row.stage} style={styles.breakdownRow}>
-                  <AppText language={uiLanguage} variant="caption" numberOfLines={1} style={styles.breakdownStage}>
-                    {getStageLabel(row.stage, uiLanguage)}
-                  </AppText>
-
-                  <View style={styles.breakdownTrack}>
-                    <View style={[styles.breakdownFill, { width: `${row.percent}%` }]} />
-                  </View>
-
-                  <AppText language={uiLanguage} variant="caption" style={styles.breakdownCount}>
-                    {row.completedCount}
-                  </AppText>
-                </View>
-              ))}
-            </Stack>
-          </Stack>
-
-          <Stack gap="sm" style={styles.sectionBlock}>
-            {sectionLabel(copy.recentLessons)}
-
-            <Stack gap="sm">
-              {recentCompleted.map((progress) => {
-                const lesson = progress.lessons;
-                if (!lesson) {
-                  return null;
-                }
-
-                return (
-                  <NeoShadowPressable
-                    key={progress.id ?? progress.lesson_id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${getLessonNumber(lesson)} ${getLessonTitle(lesson, uiLanguage, copy.untitledLesson)}`}
-                    onPress={() => handleOpenLesson(lesson)}
-                    style={styles.recentCard}>
-                    <View style={styles.recentRow}>
-                      <View style={styles.recentCheckBadge}>
-                        <AppText language="en" variant="caption" style={styles.recentCheckText}>
-                          ✓
-                        </AppText>
-                      </View>
-                      <View style={styles.recentCopy}>
-                        <View style={styles.recentMetaRow}>
-                          <AppText language={uiLanguage} variant="caption" style={styles.recentNumber}>
-                            {getLessonNumber(lesson)}
-                          </AppText>
-                          {getLessonFocus(lesson, uiLanguage) ? (
-                            <AppText language={uiLanguage} variant="caption" numberOfLines={1} style={styles.recentFocus}>
-                              {getLessonFocus(lesson, uiLanguage)}
-                            </AppText>
-                          ) : null}
-                        </View>
-                        <AppText language={uiLanguage} variant="body" numberOfLines={2} style={styles.recentTitle}>
-                          {getLessonTitle(lesson, uiLanguage, copy.untitledLesson)}
-                        </AppText>
-                      </View>
-                    </View>
-                  </NeoShadowPressable>
-                );
-              })}
-            </Stack>
-          </Stack>
-        </Stack>
-      </ResponsivePageShell>
-    </ScrollView>
-  );
+      <AppText language={uiLanguage} variant="title" style={s.recentHeading}>{th ? 'บทเรียนล่าสุด' : 'Recent Lessons'}</AppText>
+      <View style={s.recentList}>{recent.length === 0 ? <AppText language={uiLanguage} variant="body" style={s.emptyRecent}>{th ? 'เริ่มบทเรียนแรกเพื่อดูความคืบหน้าที่นี่' : 'Your completed lessons will appear here.'}</AppText> : recent.map((entry) => { const lesson = entry.lessons!; return <Pressable key={entry.id ?? entry.lesson_id} accessibilityRole="button" onPress={() => openLesson(lesson)} style={s.recentCard}><View style={s.recentCheck}><MaterialIcons name="check" size={13} color={theme.colors.text} /></View><View style={s.recentCopy}><View style={s.recentMeta}><AppText language="en" variant="caption" style={s.recentNumber}>{lessonNumber(lesson)}</AppText><AppText language={uiLanguage} variant="caption" numberOfLines={1} style={s.recentFocus}>{th ? lesson.focus_th || lesson.focus : lesson.focus || lesson.focus_th}</AppText></View><AppText language={uiLanguage} variant="body" numberOfLines={2} style={s.recentTitle}>{th ? lesson.title_th || lesson.title : lesson.title || lesson.title_th}</AppText></View></Pressable>; })}</View>
+    </ResponsivePageShell>
+  </ScrollView>;
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: theme.colors.background,
-  },
-  contentContainer: {
-    paddingBottom: FLOATING_TAB_BAR_PAGE_BOTTOM_PADDING,
-  },
-  headerBlock: {
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 14,
-    borderBottomWidth: theme.borderWidths.standard,
-    borderColor: '#D7D7D7',
-  },
-  pageContent: {
-    paddingHorizontal: 20,
-    paddingTop: 14,
-  },
-  stageCard: {
-    marginTop: -8,
-    padding: 12,
-    backgroundColor: '#EBF5FF',
-    borderWidth: theme.borderWidths.primaryCard,
-    borderRadius: 6,
-    boxShadow: `3px 4px 0px ${theme.colors.shadow}`,
-  },
-  stageCardRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: theme.spacing.md,
-  },
-  stagePrimary: {
-    flex: 1,
-    gap: 6,
-  },
-  stageValue: {
-    fontSize: 28,
-    lineHeight: 34,
-    fontWeight: theme.typography.weights.bold,
-  },
-  levelPill: {
-    alignSelf: 'flex-start',
-    minWidth: 84,
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 3,
-    borderRadius: theme.radii.xl,
-    borderWidth: theme.borderWidths.standard,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
-  },
-  levelPillText: {
-    fontSize: 11,
-    lineHeight: 17,
-    fontWeight: theme.typography.weights.medium,
-  },
-  sinceBlock: {
-    alignItems: 'flex-end',
-    justifyContent: 'flex-start',
-    gap: 2,
-    paddingTop: 6,
-  },
-  sinceLabel: {
-    color: '#929292',
-    fontWeight: theme.typography.weights.medium,
-    fontSize: 9,
-    lineHeight: 13,
-  },
-  sinceValue: {
-    textAlign: 'right',
-    fontWeight: theme.typography.weights.bold,
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  currentProgressRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 12,
-  },
-  progressTrack: {
-    flex: 1,
-    height: 8,
-    borderWidth: theme.borderWidths.progressTrack,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radii.xl,
-    backgroundColor: theme.colors.surface,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: theme.radii.xl,
-    backgroundColor: '#B9E671',
-  },
-  currentProgressCount: {
-    width: 34,
-    flexShrink: 0,
-    textAlign: 'right',
-    color: theme.colors.text,
-    fontSize: 8,
-    lineHeight: 12,
-  },
-  metricsGrid: {
-    flexDirection: 'row',
-    gap: 7,
-  },
-  metricCard: {
-    flex: 1,
-    minWidth: 0,
-    minHeight: 84,
-    justifyContent: 'space-between',
-    padding: 8,
-    borderWidth: theme.borderWidths.primaryCard,
-    borderRadius: 6,
-    boxShadow: `2px 3px 0px ${theme.colors.shadow}`,
-  },
-  metricValue: {
-    fontSize: 32,
-    lineHeight: 36,
-    fontWeight: theme.typography.weights.bold,
-  },
-  metricLabel: {
-    color: '#676767',
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: theme.typography.weights.regular,
-  },
-  sectionBlock: {
-    marginTop: 4,
-  },
-  stageBreakdownSection: {
-    marginTop: 8,
-  },
-  sectionLabel: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 4,
-  },
-  currentStageIcon: {
-    width: 11,
-    height: 11,
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#3C8DFF',
-  },
-  sectionEyebrow: {
-    fontSize: 9,
-    lineHeight: 14,
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-    fontWeight: theme.typography.weights.regular,
-    color: '#666666',
-  },
-  breakdownRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    minHeight: 22,
-  },
-  breakdownStage: {
-    width: 96,
-    color: theme.colors.text,
-    fontSize: 11,
-    lineHeight: 15,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
-    fontWeight: theme.typography.weights.bold,
-  },
-  breakdownTrack: {
-    flex: 1,
-    height: 8,
-    borderRadius: theme.radii.xl,
-    borderWidth: theme.borderWidths.progressTrack,
-    borderColor: '#68727C',
-    backgroundColor: theme.colors.surface,
-    overflow: 'hidden',
-  },
-  breakdownFill: {
-    height: '100%',
-    borderRadius: theme.radii.xl,
-    backgroundColor: '#B9E671',
-  },
-  breakdownCount: {
-    width: 14,
-    textAlign: 'right',
-    color: '#666666',
-    fontSize: 9,
-    lineHeight: 12,
-  },
-  recentCard: {
-    minHeight: 66,
-    paddingVertical: 11,
-    paddingHorizontal: 18,
-    borderWidth: theme.borderWidths.primaryCard,
-    borderColor: theme.colors.border,
-    borderRadius: 7,
-    backgroundColor: theme.colors.surface,
-    boxShadow: `3px 4px 0px ${theme.colors.shadow}`,
-  },
-  recentRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 42,
-  },
-  recentCheckBadge: {
-    position: 'absolute',
-    left: -27,
-    width: 20,
-    height: 20,
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#C7F16F',
-    borderWidth: theme.borderWidths.standard,
-    borderColor: theme.colors.border,
-    zIndex: 1,
-  },
-  recentCheckText: {
-    color: theme.colors.text,
-    fontWeight: theme.typography.weights.bold,
-    lineHeight: 14,
-  },
-  recentCopy: {
-    flex: 1,
-    gap: 2,
-  },
-  recentMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  recentNumber: {
-    color: theme.colors.text,
-    fontSize: 11,
-    lineHeight: 15,
-    fontWeight: theme.typography.weights.bold,
-  },
-  recentFocus: {
-    flex: 1,
-    color: '#777777',
-    fontSize: 10,
-    lineHeight: 15,
-  },
-  recentTitle: {
-    fontSize: 12,
-    lineHeight: 18,
-    fontWeight: theme.typography.weights.medium,
-  },
+const s = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: '#F7FAFF' }, scrollContent: { paddingBottom: FLOATING_TAB_BAR_PAGE_BOTTOM_PADDING }, page: { paddingHorizontal: 20, paddingTop: 12, gap: 18 },
+  progressCard: { borderWidth: 1.3, borderColor: '#999', borderRadius: 9, backgroundColor: '#FFF', padding: 15 }, cardTitle: { fontSize: 18, lineHeight: 26, fontWeight: '700' },
+  levelRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 8, marginBottom: 8 }, smallBold: { fontSize: 10, lineHeight: 15, fontWeight: '700' }, small: { fontSize: 10, lineHeight: 15 },
+  track: { height: 9, borderWidth: 1, borderColor: theme.colors.text, borderRadius: 5, backgroundColor: '#EAF4FF', overflow: 'hidden' }, fill: { height: '100%', backgroundColor: '#B9E671', borderRadius: 4 },
+  metricRow: { flexDirection: 'row', gap: 12, marginTop: 14 }, metric: { flex: 1, minHeight: 78, borderRadius: 6, backgroundColor: '#F0F7FF', paddingHorizontal: 12, paddingTop: 10 }, metricValue: { fontSize: 30, lineHeight: 39, fontWeight: '700' }, muted: { fontSize: 11, lineHeight: 16, color: '#666' },
+  streakCard: { borderWidth: 1.5, borderColor: '#99C64F', borderRadius: 10, backgroundColor: '#EBFFCA', paddingHorizontal: 15, paddingTop: 15, paddingBottom: 20 }, headingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }, link: { color: '#2860E8', fontSize: 11, lineHeight: 17, fontWeight: '700', textDecorationLine: 'underline' },
+  daysRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 }, dayColumn: { alignItems: 'center', gap: 8 }, dayLabel: { fontSize: 13, lineHeight: 18, color: '#666' }, dayLabelCurrent: { color: theme.colors.text, fontWeight: '800' }, dayCircle: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' }, dayDone: { backgroundColor: '#B9E671' }, dayCurrent: { borderWidth: 1.5, borderColor: '#99C64F', backgroundColor: '#FFF' }, dayMissed: { backgroundColor: '#FFF' }, dayFuture: { backgroundColor: '#FFF', borderWidth: 1, borderStyle: 'dashed', borderColor: '#C9C9C9' },
+  breakdownCard: { borderWidth: 1.3, borderColor: '#999', borderRadius: 9, backgroundColor: '#FFF', padding: 15 }, breakdownRows: { gap: 13, marginTop: 16, marginBottom: 7 }, breakdownRow: { flexDirection: 'row', alignItems: 'center', gap: 9 }, breakdownName: { width: 80, fontSize: 9, lineHeight: 13, letterSpacing: 0.5, fontWeight: '700' }, breakdownTrack: { flex: 1, height: 9, borderWidth: 1, borderColor: '#68727C', borderRadius: 5, backgroundColor: '#EAF4FF', overflow: 'hidden' }, breakdownCount: { width: 17, textAlign: 'right', fontSize: 10, color: '#666' },
+  recentHeading: { fontSize: 18, lineHeight: 25, fontWeight: '700', marginHorizontal: 10, marginTop: 3, marginBottom: -9 }, recentList: { gap: 11, paddingHorizontal: 10 }, emptyRecent: { color: '#666', fontSize: 12, paddingVertical: 10 }, recentCard: { minHeight: 65, borderWidth: 1.5, borderColor: theme.colors.text, borderRadius: 10, backgroundColor: '#FFF', paddingHorizontal: 22, paddingVertical: 10, justifyContent: 'center', boxShadow: '3px 4px 0px #1E1E1E' }, recentCheck: { position: 'absolute', left: -10, top: 22, width: 19, height: 19, borderRadius: 10, borderWidth: 1, borderColor: theme.colors.text, backgroundColor: '#B9E671', alignItems: 'center', justifyContent: 'center' }, recentCopy: { gap: 3 }, recentMeta: { flexDirection: 'row', gap: 7, alignItems: 'center' }, recentNumber: { fontSize: 11, fontWeight: '700' }, recentFocus: { flex: 1, fontSize: 11, color: '#777' }, recentTitle: { fontSize: 12, lineHeight: 18 },
 });

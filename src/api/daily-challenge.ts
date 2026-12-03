@@ -23,6 +23,7 @@ export type DailyChallengeGrammarItem = {
   display_type_th?: string | null;
   prompt: string;
   prompt_th?: string | null;
+  prompt_images?: { image_key: string; url: string; alt_text?: string }[];
   content: { text?: string; stem?: string; options?: DailyChallengeOption[]; blanks?: { id?: string; min_len?: number }[]; image_url?: string | null; [key: string]: unknown };
   content_th?: { text?: string; stem?: string; options?: DailyChallengeOption[] };
   example?: { text?: string; stem?: string; example_answer?: string; example_is_correct?: boolean; stem_runs?: { text?: string | null; bold?: boolean | null; underline?: boolean | null }[] } | null;
@@ -47,6 +48,25 @@ export type DailyChallengeSession = {
   last_answer: DailyChallengeAnswer | null;
   results?: { position: number; is_correct: boolean }[];
 };
+
+export type DailyChallengeStatus = {
+  challenge_date: string;
+  status: 'in_progress' | 'completed' | 'expired' | null;
+  closed: boolean;
+};
+
+export async function fetchDailyChallengeStatus(): Promise<DailyChallengeStatus> {
+  const { data, error } = await supabase.auth.getSession();
+  if (error || !data.session?.access_token) throw new Error('Sign in to view the Daily Challenge.');
+  if (!env.apiBaseUrl) throw new Error('Daily Challenge API is not configured.');
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const response = await fetch(`${env.apiBaseUrl.replace(/\/+$/, '')}/api/daily-challenge/status?timezone=${encodeURIComponent(timezone)}`, {
+    headers: { Authorization: `Bearer ${data.session.access_token}`, Accept: 'application/json' },
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(payload?.error || 'Could not load the Daily Challenge.');
+  return payload as DailyChallengeStatus;
+}
 
 async function request(path: string, body: object): Promise<DailyChallengeSession> {
   const { data, error } = await supabase.auth.getSession();

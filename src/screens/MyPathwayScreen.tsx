@@ -26,6 +26,7 @@ import { ResponsivePageShell } from '@/src/components/ui/ResponsivePageShell';
 import { FLOATING_TAB_BAR_PAGE_BOTTOM_PADDING } from '@/src/components/navigation/layout';
 import { UnlockArtwork } from '@/src/components/lesson/UnlockArtwork';
 import { ResourceUnlockCard } from '@/src/components/resources/ResourceUnlockCard';
+import { PaidPathwaySections } from '@/src/components/pathway/PaidPathwaySections';
 import { useAppSession } from '@/src/context/app-session-context';
 import { useDebutPromoCampaign } from '@/src/context/debut-promo-campaign-context';
 import { useUiLanguage } from '@/src/context/ui-language-context';
@@ -366,6 +367,10 @@ export function MyPathwayScreen({ deferLoadingState = false, onReady }: MyPathwa
     () => getProgressContext(pathwayRows, allLessons, completedLessons, resumeRow),
     [allLessons, completedLessons, pathwayRows, resumeRow],
   );
+  const levelLessonIds = useMemo(
+    () => allLessons.filter((lesson) => lesson.stage === progressContext.stage && lesson.level === progressContext.level).map((lesson) => lesson.id),
+    [allLessons, progressContext.stage, progressContext.level],
+  );
   const progressDone = hasMembership ? progressContext.levelCompletedCount : freePathway.completedCount;
   const progressTotal = hasMembership ? progressContext.levelTotalCount : freePathway.totalCount;
   const progressPercent = progressTotal > 0 ? Math.round(progressDone / progressTotal * 100) : 0;
@@ -567,7 +572,7 @@ export function MyPathwayScreen({ deferLoadingState = false, onReady }: MyPathwa
               <Stack gap="sm">
                 {sectionLabel(copy.continueLearning, pathwayNextLessonImage)}
                 <View style={styles.cardWrap}>
-                  <AndroidNeoShadowLayer borderRadius={5} color={theme.colors.shadow} offset={4} />
+                  <AndroidNeoShadowLayer borderRadius={10} color={theme.colors.shadow} offset={4} />
                   <Card insetBorder style={[styles.resumeCard, showGuestUi ? styles.guestHeroCard : null, !showGuestUi && !freeCourseComplete && !resumeRow ? styles.emptyResumeCard : null]}>
                     {showGuestUi ? (
                       <Stack gap="md">
@@ -644,7 +649,18 @@ export function MyPathwayScreen({ deferLoadingState = false, onReady }: MyPathwa
                 </View>
               </Stack>
 
-              {showGuestUi ? (
+              {hasMembership ? (
+                <PaidPathwaySections
+                  language={uiLanguage}
+                  lessonsCompleted={stats?.lessons_completed ?? completedLessons.length}
+                  levelsCompleted={stats?.levels_completed ?? 0}
+                  level={progressContext.level}
+                  levelCompleted={progressContext.levelCompletedCount}
+                  levelTotal={progressContext.levelTotalCount}
+                  levelLessonIds={levelLessonIds}
+                  initialStreak={stats?.daily_streak ?? 0}
+                />
+              ) : showGuestUi ? (
                 <View style={styles.guestProgressWrap}>
                   <ResourceUnlockCard
                     language={uiLanguage}
@@ -698,7 +714,7 @@ export function MyPathwayScreen({ deferLoadingState = false, onReady }: MyPathwa
                 </Stack>
               )}
 
-              <Stack gap="sm">
+              {!hasMembership ? <Stack gap="sm">
                 {sectionLabel(copy.practice, pathwayExerciseBankImage)}
                 <Pressable accessibilityRole="button" accessibilityLabel={`${copy.exerciseBank}: ${copy.practice}`}
                   onPress={() => router.push('/(tabs)/exercises')} style={styles.practiceCard}>
@@ -711,7 +727,7 @@ export function MyPathwayScreen({ deferLoadingState = false, onReady }: MyPathwa
                     <AppText language={uiLanguage} variant="caption" style={styles.smallCtaText}>{copy.practice}</AppText>
                   </View>
                 </Pressable>
-              </Stack>
+              </Stack> : null}
 
               {!hasMembership && !showGuestUi ? (
                 <Card style={styles.upgradeCard}>
@@ -892,7 +908,7 @@ const styles = StyleSheet.create({
   resumeCard: {
     backgroundColor: '#BCECFF',
     borderWidth: theme.borderWidths.primaryCard,
-    borderRadius: 5,
+    borderRadius: 10,
     padding: 18,
     paddingTop: 12,
   },

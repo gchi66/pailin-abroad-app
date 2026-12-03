@@ -39,11 +39,13 @@ export type UserStats = {
 
 export type DailyStreakResponse = {
   daily_streak: number;
+  streak_if_completed_today?: number;
   checked_in_today?: boolean;
   opened_on?: string | null;
   timezone?: string | null;
   last_checkin_date?: string | null;
   should_celebrate?: boolean;
+  week_completed_dates?: string[];
 };
 
 export type CompletedLessonProgress = {
@@ -161,6 +163,17 @@ export async function checkInDailyStreak() {
 
 export async function fetchDailyStreak() {
   return fetchAuthedJson<DailyStreakResponse>('/api/app/user/daily-streak');
+}
+
+export type DailyStreakCalendarResponse = {
+  today: string;
+  current_streak: number;
+  best_streak: number;
+  checked_dates: string[];
+};
+
+export async function fetchDailyStreakCalendar() {
+  return fetchAuthedJson<DailyStreakCalendarResponse>('/api/app/user/daily-streak/calendar');
 }
 
 export async function fetchUserCompletedLessons() {

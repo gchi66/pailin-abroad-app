@@ -68,12 +68,13 @@ export default function TabLayout() {
   const text = labels[uiLanguage];
   const isExerciseSet = pathname.startsWith('/exercises/topic/')
     || pathname.startsWith('/resources/exercise-bank/topic/');
+  const isPathwayDetail = pathname === '/pathway/progress' || pathname === '/pathway/streak-calendar';
   // The lessons tab index and placement results can both render the free
   // library. Keep either route in the app shell even if the persisted guest
   // session has not hydrated yet (or was lost), so the screen still receives
   // the top safe area and bottom navigation.
   const isFreeLessonLibrary = pathname === '/lessons' || pathname === '/lessons/free-library';
-  const shouldShowTabBar = (isLoading || hasAccount || isGuestMode || isFreeLessonLibrary) && !isExerciseSet;
+  const shouldShowTabBar = (isLoading || hasAccount || isGuestMode || isFreeLessonLibrary) && !isExerciseSet && !isPathwayDetail;
 
   useEffect(() => {
     if (isLoading || hasAccount || isGuestMode || !isFreeLessonLibrary) {
@@ -89,11 +90,11 @@ export default function TabLayout() {
   const tabsScreenOptions = useMemo(
     () => ({
       headerShown: false,
-      sceneStyle: isExerciseSet || shouldShowTabBar
+      sceneStyle: isExerciseSet || isPathwayDetail || shouldShowTabBar
         ? [styles.scene, { paddingTop: insets.top }]
         : styles.sceneFullscreen,
     }),
-    [insets.top, isExerciseSet, shouldShowTabBar]
+    [insets.top, isExerciseSet, isPathwayDetail, shouldShowTabBar]
   );
 
   const handleHistoryStateChange = useCallback((navigation: TabNavigation, canSwipeBack: boolean) => {

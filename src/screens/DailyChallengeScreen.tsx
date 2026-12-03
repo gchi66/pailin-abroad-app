@@ -8,9 +8,11 @@ import Svg, { Line } from 'react-native-svg';
 
 import pailinQuestion from '@/assets/images/daily-challenge/challenge-question-pailin.webp';
 import lightning from '@/assets/images/daily-challenge/challenge-streak-lightning.png';
+import { prefetchResolvedLesson } from '@/src/api/lessons';
 import { answerDailyChallengeGrammarItem, answerDailyChallengeItem, evaluateDailyChallengeSpeakingItem, fetchDailyChallengeAudioUrl, replaceDailyChallengeSpeakingItem, startDailyChallenge, type DailyChallengeItem, type DailyChallengeSession } from '@/src/api/daily-challenge';
 import { DailyChallengeGrammarQuestion, type GrammarAnswer } from '@/src/components/daily-challenge/DailyChallengeGrammarQuestion';
 import { DAILY_SPEAKING_FILE, DailyChallengeSpeakingQuestion } from '@/src/components/daily-challenge/DailyChallengeSpeakingQuestion';
+import { DailyChallengeCompletion } from '@/src/components/daily-challenge/DailyChallengeCompletion';
 import { PracticeAnswerFooter } from '@/src/components/practice/PracticeExerciseUI';
 import { AppText } from '@/src/components/ui/AppText';
 import { Button } from '@/src/components/ui/Button';
@@ -18,6 +20,7 @@ import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressabl
 import { ResponsivePageShell } from '@/src/components/ui/ResponsivePageShell';
 import { useUiLanguage } from '@/src/context/ui-language-context';
 import { activatePlaybackAudioSession } from '@/src/lib/audio-session';
+import { setLessonLibrarySelection } from '@/src/lib/lesson-library-selection';
 import { theme } from '@/src/theme/theme';
 
 const BLUE = '#3CBFF2';
@@ -88,26 +91,41 @@ export function DailyChallengeScreen({ preview = false }: { preview?: boolean })
   const [speakingUri, setSpeakingUri] = useState<string | null>(null);
   const [speakingError, setSpeakingError] = useState<string | null>(null);
   const [speakingRetryKey, setSpeakingRetryKey] = useState(0);
+  const [previewScore, setPreviewScore] = useState<number | null>(null);
   const [needsRewrite, setNeedsRewrite] = useState(false);
   const [reviewExpanded, setReviewExpanded] = useState(false);
   const [answer, setAnswer] = useState<DailyChallengeSession['last_answer']>(null);
   const [busy, setBusy] = useState(false);
-  const [audioBusy, setAudioBusy] = useState(false);
+  const [audioPlaying, setAudioPlaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [startRetryKey, setStartRetryKey] = useState(0);
   const player = useRef<AudioPlayer | null>(null);
+  const audioSubscription = useRef<{ remove: () => void } | null>(null);
+  const audioRequestId = useRef(0);
+  const audioItemId = useRef<string | null>(null);
+  const audioFinished = useRef(false);
 
   useEffect(() => {
     if (preview) {
-      return () => { player.current?.remove(); player.current = null; };
+      return () => {
+        audioRequestId.current += 1;
+        audioSubscription.current?.remove(); audioSubscription.current = null;
+        player.current?.remove(); player.current = null;
+      };
     }
     let active = true;
     startDailyChallenge().then((value) => {
       if (active) { setSession(value); setShownItem(value.current_item); }
     }).catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : 'Could not start the challenge.'); });
-    return () => { active = false; player.current?.remove(); player.current = null; };
-  }, [preview]);
+    return () => {
+      active = false;
+      audioRequestId.current += 1;
+      audioSubscription.current?.remove(); audioSubscription.current = null;
+      player.current?.remove(); player.current = null;
+    };
+  }, [preview, startRetryKey]);
 
-  const leave = () => router.replace('/(tabs)/account/profile');
+  const leave = () => router.replace(preview ? '/(tabs)/account/profile' : '/(tabs)');
   const handleClose = () => {
     if (preview) { leave(); return; }
     if (!session || session.status !== 'in_progress') { leave(); return; }
@@ -124,21 +142,55 @@ export function DailyChallengeScreen({ preview = false }: { preview?: boolean })
   };
 
   const handleAudio = async () => {
-    if (!shownItem || shownItem.type !== 'vocab' || audioBusy) return;
+    if (!shownItem || shownItem.type !== 'vocab') return;
     if (preview) {
       Alert.alert(th ? 'โหมดตัวอย่าง' : 'Preview mode', th ? 'เสียงจริงจะเล่นเมื่อเชื่อมต่อ Daily Challenge' : 'Audio plays in a live Daily Challenge.');
       return;
     }
-    setAudioBusy(true);
+    const itemId = shownItem.id;
+    const requestId = ++audioRequestId.current;
+    if (audioPlaying) {
+      player.current?.pause();
+      setAudioPlaying(false);
+      return;
+    }
+    setAudioPlaying(true);
     try {
-      player.current?.remove();
+      if (player.current && audioItemId.current === itemId && player.current.isLoaded) {
+        await activatePlaybackAudioSession();
+        if (audioRequestId.current !== requestId) return;
+        if (audioFinished.current) {
+          await player.current.seekTo(0);
+          audioFinished.current = false;
+        }
+        if (audioRequestId.current !== requestId) return;
+        player.current.play();
+        return;
+      }
+      audioSubscription.current?.remove(); audioSubscription.current = null;
+      player.current?.remove(); player.current = null;
+      audioItemId.current = itemId;
+      audioFinished.current = false;
       const source = await fetchDailyChallengeAudioUrl(shownItem);
+      if (audioRequestId.current !== requestId) return;
       await activatePlaybackAudioSession();
-      player.current = createAudioPlayer(source);
-      player.current.play();
+      if (audioRequestId.current !== requestId) return;
+      const nextPlayer = createAudioPlayer(source, { updateInterval: 250 });
+      player.current = nextPlayer;
+      audioSubscription.current = nextPlayer.addListener('playbackStatusUpdate', (status) => {
+        if (player.current !== nextPlayer) return;
+        if (status.didJustFinish) {
+          audioFinished.current = true;
+          setAudioPlaying(false);
+        }
+      });
+      nextPlayer.play();
     } catch (cause) {
-      Alert.alert(th ? 'เล่นเสียงไม่ได้' : 'Audio unavailable', cause instanceof Error ? cause.message : '');
-    } finally { setAudioBusy(false); }
+      if (audioRequestId.current === requestId) {
+        setAudioPlaying(false);
+        Alert.alert(th ? 'เล่นเสียงไม่ได้' : 'Audio unavailable', cause instanceof Error ? cause.message : '');
+      }
+    }
   };
 
   const handleCheckVocabulary = async () => {
@@ -209,7 +261,12 @@ export function DailyChallengeScreen({ preview = false }: { preview?: boolean })
 
   const handleContinue = () => {
     if (!nextSession) return;
+    audioRequestId.current += 1;
+    audioSubscription.current?.remove(); audioSubscription.current = null;
     player.current?.remove(); player.current = null;
+    audioItemId.current = null;
+    audioFinished.current = false;
+    setAudioPlaying(false);
     setSession(nextSession);
     setShownItem(nextSession.current_item);
     setNextSession(null);
@@ -221,6 +278,15 @@ export function DailyChallengeScreen({ preview = false }: { preview?: boolean })
     setNeedsRewrite(false);
     setReviewExpanded(false);
     setAnswer(null);
+  };
+
+  const showFeedbackPreview = () => {
+    if (!preview) return;
+    setNextSession(null);
+    setShownItem(null);
+    setPreviewScore(5);
+    setSession((previous) => previous ? { ...previous, status: 'completed', completed_count: 5,
+      current_item: null, results: Array.from({ length: 5 }, (_, index) => ({ position: index + 1, is_correct: true })) } : previous);
   };
 
   const handleSpeakingSubmit = async () => {
@@ -278,6 +344,7 @@ export function DailyChallengeScreen({ preview = false }: { preview?: boolean })
   const resultSession = nextSession ?? session;
   const completed = resultSession?.status === 'completed' && !shownItem;
   const results = resultSession?.results ?? [];
+  const score = preview && previewScore !== null ? previewScore : results.filter((result) => result.is_correct).length;
   const position = shownItem?.position ?? Math.min((session?.completed_count ?? 0) + 1, 5);
   const progressPosition = answer ? nextSession?.current_item?.position ?? 6 : position;
   const correctText = shownItem?.type === 'vocab' ? shownItem.options_th.find((option) => option.label === answer?.correct_option)?.text : null;
@@ -295,8 +362,10 @@ export function DailyChallengeScreen({ preview = false }: { preview?: boolean })
           </Pressable>
         </View>
         {preview ? <AppText language={uiLanguage} variant="caption" style={styles.previewLabel}>{th ? 'ตัวอย่างสำหรับแอดมิน · คำถามตัวอย่าง' : 'ADMIN PREVIEW · SAMPLE QUESTIONS'}</AppText> : null}
+        {preview && !completed ? <Pressable accessibilityRole="button" onPress={showFeedbackPreview} style={styles.previewFeedbackLink}><AppText language={uiLanguage} variant="caption" style={styles.previewFeedbackLinkText}>{th ? 'ดูหน้าสรุปผล' : 'VIEW FEEDBACK PAGES'}</AppText></Pressable> : null}
+        {preview && shownItem?.type === 'speaking' ? <AppText language={uiLanguage} variant="caption" style={styles.previewSpeakingLabel}>{th ? 'ผลประเมินการพูดในตัวอย่างเป็นผลจำลอง' : 'SPEAKING FEEDBACK IS SIMULATED IN PREVIEW'}</AppText> : null}
 
-        {session ? (
+        {session && !completed ? (
           <View style={styles.progress}>
             {Array.from({ length: 5 }, (_, index) => {
               const previous = results.find((item) => item.position === index + 1);
@@ -316,15 +385,29 @@ export function DailyChallengeScreen({ preview = false }: { preview?: boolean })
         ) : null}
 
         {error ? <AppText language={uiLanguage} variant="body" style={styles.error}>{error}</AppText> : null}
+        {error && !session && !preview ? (
+          <Button title={th ? 'ลองอีกครั้ง' : 'TRY AGAIN'} language={uiLanguage}
+            onPress={() => { setError(null); setStartRetryKey((value) => value + 1); }}
+            style={styles.startRetryButton} />
+        ) : null}
         {!session && !error ? <AppText language={uiLanguage} variant="body" style={styles.loading}>{th ? 'กำลังโหลดชาเลนจ์…' : 'Loading your challenge…'}</AppText> : null}
 
         {completed ? (
-          <View style={styles.completion}>
-            <MaterialIcons name="check-circle" size={74} color={GREEN} />
-            <AppText language={uiLanguage} variant="title" style={styles.completionTitle}>{th ? 'ทำครบ 5 ข้อแล้ว!' : 'Challenge complete!'}</AppText>
-            <AppText language={uiLanguage} variant="body" style={styles.completionCopy}>{th ? 'ไปเรียนบทต่อไปกันนะ' : 'Nice work. Keep learning with your next lesson.'}</AppText>
-            <Button title={th ? 'ไปที่ My Pathway' : 'BACK TO MY PATHWAY'} language={uiLanguage} onPress={leave} style={styles.completionButton} />
-          </View>
+          <>
+            {preview ? <View style={styles.previewScoreControls}>
+              <AppText language="en" variant="caption" style={styles.previewScoreLabel}>PREVIEW SCORE</AppText>
+              {[0, 1, 2, 3, 4, 5].map((value) => <Pressable key={value} accessibilityRole="button" onPress={() => setPreviewScore(value)} style={[styles.previewScoreChoice, score === value && styles.previewScoreChoiceActive]}><AppText language="en" variant="caption">{value}</AppText></Pressable>)}
+            </View> : null}
+            <DailyChallengeCompletion score={score} language={uiLanguage} preview={preview} onContinueLearning={(target) => {
+              if (!target) { router.replace('/(tabs)/lessons'); return; }
+              const { lesson, started } = target;
+              if ((lesson.stage === 'Beginner' || lesson.stage === 'Intermediate' || lesson.stage === 'Advanced' || lesson.stage === 'Expert') && typeof lesson.level === 'number') {
+                setLessonLibrarySelection({ stage: lesson.stage, level: lesson.level });
+              }
+              prefetchResolvedLesson(lesson.id, 'en');
+              router.replace({ pathname: '/lesson-preview/[id]', params: { id: lesson.id, libraryRoute: 'library', started: started ? '1' : '0' } });
+            }} onPathway={() => router.replace('/(tabs)')} />
+          </>
         ) : shownItem && session?.status === 'in_progress' ? shownItem.type === 'speaking' ? (
           <>
             <DailyChallengeSpeakingQuestion key={`${shownItem.id}:${speakingRetryKey}`} item={shownItem} language={uiLanguage} onRecorded={setSpeakingUri} onCannotSpeak={handleReplaceSpeaking} error={speakingError} disabled={busy || Boolean(answer)} answer={answer} onContinue={handleContinue} bottomInset={insets.bottom} />
@@ -373,8 +456,8 @@ export function DailyChallengeScreen({ preview = false }: { preview?: boolean })
                 <Image source={pailinQuestion} style={styles.pailin} resizeMode="contain" />
               </View>
               <View style={styles.wordCard}>
-                <Pressable accessibilityRole="button" accessibilityLabel={th ? 'ฟังเสียงคำศัพท์' : 'Play word audio'} disabled={audioBusy} onPress={() => void handleAudio()} style={styles.audioButton}>
-                  <MaterialIcons name={audioBusy ? 'hourglass-empty' : 'play-arrow'} size={23} color="#FFF" />
+                <Pressable accessibilityRole="button" accessibilityLabel={audioPlaying ? (th ? 'หยุดเสียงคำศัพท์ชั่วคราว' : 'Pause word audio') : (th ? 'ฟังเสียงคำศัพท์' : 'Play word audio')} onPress={() => void handleAudio()} style={styles.audioButton}>
+                  <MaterialIcons name={audioPlaying ? 'pause' : 'play-arrow'} size={23} color="#FFF" />
                 </Pressable>
                 <AppText language="en" variant="title" style={styles.word}>{shownItem.word_en}</AppText>
               </View>
@@ -439,6 +522,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 25, lineHeight: 35, fontWeight: '700' },
   lightning: { width: 27, height: 29 },
   close: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  startRetryButton: { alignSelf: 'flex-start', marginTop: 18 },
   progress: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 24 },
   progressCircle: { width: 28, height: 28, borderRadius: 14, borderWidth: 1, borderColor: '#D5D5D5', backgroundColor: '#FFF', alignItems: 'center', justifyContent: 'center' },
   progressCorrect: { backgroundColor: GREEN, borderColor: theme.colors.text },
@@ -466,9 +550,13 @@ const styles = StyleSheet.create({
   speakingControls: { width: '100%', alignItems: 'center' },
   error: { color: theme.colors.error, marginTop: 24 },
   previewLabel: { color: '#777', fontSize: 11, lineHeight: 16, textAlign: 'center' },
+  previewSpeakingLabel: { color: '#777', fontSize: 10, lineHeight: 15, textAlign: 'center' },
+  previewFeedbackLink: { alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 3 },
+  previewFeedbackLinkText: { color: '#357DAB', fontSize: 10, lineHeight: 15, textDecorationLine: 'underline' },
   loading: { textAlign: 'center', marginTop: 80 },
   completion: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 14 },
-  completionTitle: { fontSize: 26, fontWeight: '700', textAlign: 'center' },
-  completionCopy: { textAlign: 'center' },
-  completionButton: { alignSelf: 'stretch', marginTop: 12 },
+  previewScoreControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 4 },
+  previewScoreLabel: { color: '#777', fontSize: 10, marginRight: 4 },
+  previewScoreChoice: { minWidth: 26, height: 26, borderRadius: 13, borderWidth: 1, borderColor: '#CCC', backgroundColor: '#FFF', alignItems: 'center', justifyContent: 'center' },
+  previewScoreChoiceActive: { borderColor: BLUE, borderWidth: 2 },
 });

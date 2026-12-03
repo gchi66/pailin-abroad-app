@@ -3,6 +3,7 @@ import { Image, ScrollView, StyleSheet, View } from 'react-native';
 
 import pailin from '@/assets/images/daily-challenge/challenge-question-pailin-2.webp';
 import { type DailyChallengeGrammarItem } from '@/src/api/daily-challenge';
+import { env } from '@/src/config/env';
 import { PracticeJudgmentButtons, PracticeSectionLabel, PracticeSurface, SentenceTransformExampleDisclosure, practicePresentation } from '@/src/components/practice/PracticeExerciseUI';
 import { AppText } from '@/src/components/ui/AppText';
 import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
@@ -10,6 +11,21 @@ import { ScriptAwareTextInput } from '@/src/components/ui/ScriptAwareTextInput';
 import { theme } from '@/src/theme/theme';
 
 export type GrammarAnswer = string | { marked_as_correct: boolean; rewrite: string };
+
+const PROMPT_IMAGE_RE = /\[img:([^\]]+)\](?:[ \t]*ALT-TEXT:[ \t]*([^\r\n]*))?/gi;
+const LESSON_IMAGE_PATH = '/storage/v1/object/public/lesson-images/';
+
+const lessonImageUrl = (value: string) => {
+  const raw = value.trim();
+  const markerIndex = raw.toLowerCase().indexOf(LESSON_IMAGE_PATH);
+  if (markerIndex < 0 && /^https?:\/\//i.test(raw)) return raw;
+  const path = (markerIndex >= 0 ? raw.slice(markerIndex + LESSON_IMAGE_PATH.length) : raw.replace(/^lesson-images\//i, ''))
+    .split(/[?#]/)[0].replace(/^\/+/, '');
+  const filename = /\.[a-z0-9]+$/i.test(path) ? path : `${path}.webp`;
+  return env.supabaseUrl ? `${env.supabaseUrl.replace(/\/+$/, '')}${LESSON_IMAGE_PATH}${filename}` : raw;
+};
+
+const cleanPrompt = (value: string) => value.replace(PROMPT_IMAGE_RE, '').trim();
 
 export function DailyChallengeGrammarQuestion({
   item, answer, onChange, disabled, language, needsRewrite, correct,
@@ -30,18 +46,35 @@ export function DailyChallengeGrammarQuestion({
   const blankParts = stem.split(/(_{2,})/);
   const [rewriteIsWrapped, setRewriteIsWrapped] = useState(false);
   const [exampleExpanded, setExampleExpanded] = useState(false);
+  const [openInputHeight, setOpenInputHeight] = useState(24);
   const oneLineContentHeightRef = useRef<number | null>(null);
   const inputValueRef = useRef(typeof answer === 'object' ? answer.rewrite : '');
+  const markerImages = [...(item.prompt || '').matchAll(PROMPT_IMAGE_RE), ...(item.prompt_th || '').matchAll(PROMPT_IMAGE_RE)];
+  const promptImages = new Map((item.prompt_images || []).map((image) => [image.image_key, image]));
+  for (const match of markerImages) {
+    const key = match[1].trim();
+    if (!key || promptImages.has(key)) continue;
+    promptImages.set(key, { image_key: key, url: lessonImageUrl(key), alt_text: match[2]?.trim() || '' });
+  }
+  const instruction = language === 'th' && item.prompt_th ? item.prompt_th : item.prompt;
+  const questionImageUrl = item.content.image_url ? lessonImageUrl(item.content.image_url) : null;
 
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-      <AppText language={language} variant="body" style={styles.instruction}>{language === 'th' && item.prompt_th ? item.prompt_th : item.prompt}</AppText>
+      {[...promptImages.values()].map((image) => (
+        <View key={image.image_key} style={styles.promptImageWrap}>
+          <Image source={{ uri: lessonImageUrl(image.url) }} style={styles.promptImage} resizeMode="contain"
+            accessibilityLabel={image.alt_text || (language === 'th' ? 'ภาพประกอบคำถาม' : 'Question image')} />
+        </View>
+      ))}
+      <AppText language={language} variant="body" style={styles.instruction}>{cleanPrompt(instruction)}</AppText>
       <View style={styles.questionTop}>
         <View style={styles.sectionLabel}><PracticeSectionLabel icon="◎" label={language === 'th' && item.display_type_th ? item.display_type_th : item.display_type} language={language} /></View>
         <Image source={pailin} style={styles.pailin} resizeMode="contain" />
       </View>
       {type === 'fill_blank' ? (
         <PracticeSurface style={styles.questionSurface}>
+          {questionImageUrl ? <Image source={{ uri: questionImageUrl }} style={styles.questionImage} resizeMode="contain" /> : null}
           <View style={styles.blankRow}>
             {blankParts.map((part, index) => /^_{2,}$/.test(part) ? (
               <ScriptAwareTextInput key={index} accessibilityLabel={language === 'th' ? 'พิมพ์คำตอบ' : 'Type answer'} value={selected} onChangeText={onChange} editable={!disabled} autoCapitalize="none" autoCorrect={false} style={styles.blankInput} />
@@ -51,7 +84,7 @@ export function DailyChallengeGrammarQuestion({
         </PracticeSurface>
       ) : (
         <PracticeSurface style={styles.questionSurface}>
-          {item.content.image_url ? <Image source={{ uri: item.content.image_url }} style={styles.questionImage} resizeMode="contain" /> : null}
+          {questionImageUrl ? <Image source={{ uri: questionImageUrl }} style={styles.questionImage} resizeMode="contain" /> : null}
           <AppText language="en" variant="body" style={styles.stem}>{stem}</AppText>
           {language === 'th' && thaiStem ? <AppText language="th" variant="body" style={styles.translation}>{thaiStem}</AppText> : null}
         </PracticeSurface>
@@ -118,11 +151,17 @@ export function DailyChallengeGrammarQuestion({
           ) : null}
         </View>
       ) : type !== 'multiple_choice' && type !== 'fill_blank' ? (
-        <ScriptAwareTextInput accessibilityLabel={language === 'th' ? 'พิมพ์คำตอบ' : 'Type answer'} editable={!disabled} multiline
-          value={typeof answer === 'object' ? answer.rewrite : answer}
-          onChangeText={(value) => onChange(typeof answer === 'object' ? { ...answer, rewrite: value } : value)}
-          placeholder={language === 'th' ? 'พิมพ์คำตอบ' : 'Type your answer'}
-          style={styles.textInput} />
+        <View style={styles.textInputShell}>
+          <ScriptAwareTextInput accessibilityLabel={language === 'th' ? 'พิมพ์คำตอบ' : 'Type answer'} editable={!disabled} multiline
+            value={typeof answer === 'object' ? answer.rewrite : answer}
+            onChangeText={(value) => { if (!value) setOpenInputHeight(24); onChange(typeof answer === 'object' ? { ...answer, rewrite: value } : value); }}
+            onContentSizeChange={(event) => {
+              const value = typeof answer === 'object' ? answer.rewrite : answer;
+              if (value) setOpenInputHeight(Math.max(24, Math.min(120, Math.ceil(event.nativeEvent.contentSize.height))));
+            }}
+            placeholder={language === 'th' ? 'พิมพ์คำตอบ' : 'Type your answer'}
+            style={[styles.textInput, { height: openInputHeight }]} />
+        </View>
       ) : null}
     </ScrollView>
   );
@@ -132,6 +171,8 @@ const styles = StyleSheet.create({
   scroll: { flex: 1, marginHorizontal: -8 },
   content: { flexGrow: 1, paddingHorizontal: 8, paddingTop: 64, paddingBottom: 30 },
   instruction: { fontSize: 14, lineHeight: 21, fontWeight: '700', minHeight: 35 },
+  promptImageWrap: { width: '100%', alignItems: 'center', marginBottom: 16 },
+  promptImage: { width: '100%', maxWidth: 320, height: 220 },
   questionTop: { height: 72, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
   sectionLabel: { paddingBottom: 12 },
   pailin: { width: 86, height: 86, marginRight: 16, marginBottom: -1 },
@@ -149,7 +190,8 @@ const styles = StyleSheet.create({
   optionText: { ...practicePresentation.option, fontWeight: '600' },
   optionTranslation: { ...practicePresentation.optionTranslation },
   inputArea: { marginTop: 16 },
-  textInput: { minHeight: 58, borderWidth: 1.5, borderColor: theme.colors.text, borderRadius: 11, backgroundColor: '#FFF', paddingHorizontal: 14, paddingVertical: 12, marginTop: 16, textAlignVertical: 'top', fontSize: 16 },
+  textInputShell: { minHeight: 58, borderWidth: 1.5, borderColor: theme.colors.text, borderRadius: 11, backgroundColor: '#FFF', paddingHorizontal: 14, paddingVertical: 10, marginTop: 16, justifyContent: 'center' },
+  textInput: { width: '100%', minHeight: 24, padding: 0, fontSize: 16, textAlignVertical: 'center', transform: [{ translateY: 2 }] },
   rewriteGroup: { gap: 14, marginTop: 16 },
   rewriteInputShell: { minHeight: 52, width: '100%', justifyContent: 'center', borderWidth: 1.5, borderColor: theme.colors.border, borderRadius: 11, backgroundColor: theme.colors.surface, paddingHorizontal: 14, paddingVertical: 8, boxShadow: '2px 2px 0px #1E1E1E' },
   rewriteInputShellTwoLine: { minHeight: 58 },
