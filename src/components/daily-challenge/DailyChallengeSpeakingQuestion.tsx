@@ -29,6 +29,8 @@ import type { DailyChallengeAnswer, DailyChallengeSpeakingItem } from '@/src/api
 import { practiceColors } from '@/src/components/practice/PracticeExerciseUI';
 import { AppText } from '@/src/components/ui/AppText';
 import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
+import { waitForAudioLoaded } from '@/src/lib/audio-playback';
+import { activatePlaybackAudioSession } from '@/src/lib/audio-session';
 import { theme } from '@/src/theme/theme';
 
 const IOS_OPTIONS = {
@@ -101,7 +103,7 @@ export function DailyChallengeSpeakingQuestion({ item, language, onRecorded, onC
   const [replacing, setReplacing] = useState(false);
   const promptPlayer = useAudioPlayer(item.prompt_audio_url);
   const promptStatus = useAudioPlayerStatus(promptPlayer);
-  const recordedPlayer = useAudioPlayer(recordedUri);
+  const recordedPlayer = useAudioPlayer(recordedUri, { keepAudioSessionActive: true });
   const recordedStatus = useAudioPlayerStatus(recordedPlayer);
   const resultStatus = answer?.evaluation?.status;
   const isCorrect = Boolean(answer?.is_correct);
@@ -131,12 +133,25 @@ export function DailyChallengeSpeakingQuestion({ item, language, onRecorded, onC
     } catch (cause) { Alert.alert('Could not save recording', cause instanceof Error ? cause.message : 'Please try again.'); }
   };
   const playPrompt = async () => {
-    try { await switchAudioSession(false); if (promptStatus.playing) promptPlayer.pause(); else promptPlayer.play(); }
-    catch { Alert.alert('Audio unavailable'); }
+    try {
+      recordedPlayer.pause();
+      if (promptStatus.playing) { promptPlayer.pause(); return; }
+      await activatePlaybackAudioSession();
+      await waitForAudioLoaded(promptPlayer);
+      if (promptStatus.didJustFinish || (promptStatus.duration > 0 && promptStatus.currentTime >= promptStatus.duration - 0.05)) await promptPlayer.seekTo(0);
+      promptPlayer.play();
+    } catch { Alert.alert('Audio unavailable'); }
   };
   const playRecording = async () => {
-    try { await switchAudioSession(false); if (recordedStatus.playing) recordedPlayer.pause(); else recordedPlayer.play(); }
-    catch { Alert.alert('Audio unavailable'); }
+    if (!recordedUri) return;
+    try {
+      promptPlayer.pause();
+      if (recordedStatus.playing) { recordedPlayer.pause(); return; }
+      await activatePlaybackAudioSession();
+      await waitForAudioLoaded(recordedPlayer);
+      if (recordedStatus.didJustFinish || (recordedStatus.duration > 0 && recordedStatus.currentTime >= recordedStatus.duration - 0.05)) await recordedPlayer.seekTo(0);
+      recordedPlayer.play();
+    } catch { Alert.alert('Audio unavailable'); }
   };
   const replaceSpeaking = async () => {
     if (replacing || disabled) return;
@@ -166,21 +181,21 @@ export function DailyChallengeSpeakingQuestion({ item, language, onRecorded, onC
       <Pressable accessibilityRole="button" onPress={() => setShowExample(false)}><AppText language={language} variant="caption" style={styles.conversationExampleHide}>{tr('HIDE', 'ซ่อน')}</AppText></Pressable>
     </View>;
 
-  const renderAction = () => <View style={[styles.actionCard, item.practice_type !== 'pronunciation' && styles.conversationActionCard]}>
+  const renderAction = () => <View style={[styles.actionCard, phase === 'recording' && styles.recordingActionCard, item.practice_type !== 'pronunciation' && styles.conversationActionCard]}>
     {phase === 'recording' ? <>
       <AppText language={language} variant="caption" style={styles.actionTitle}>{tr('Recording…', 'กำลังบันทึก…')}</AppText>
       <AppText language={language} variant="caption" style={styles.actionHint}>{tr('Tap to stop', 'แตะเพื่อหยุด')}</AppText>
       <PulsingRecordingControl onPress={() => void stop()} />
       <View style={styles.timerRow}><View style={styles.timerDot} /><AppText variant="caption" style={styles.timerText}>{duration(recorderState.durationMillis)}</AppText></View>
     </> : phase === 'review' || hasResult ? <>
-      <AppText language={language} variant="caption" style={styles.actionTitle}>{tr('Review your recording', 'ตรวจสอบเสียงบันทึก')}</AppText>
+      <AppText language={language} variant="caption" style={styles.actionTitle}>{disabled ? tr('Checking your answer…', 'กำลังตรวจคำตอบ…') : tr('Review your recording', 'ตรวจสอบเสียงบันทึก')}</AppText>
       <Pressable accessibilityRole="button" accessibilityLabel="Play your recording" disabled={!recordedUri} onPress={() => void playRecording()} style={[styles.reviewPlayback, item.practice_type === 'pronunciation' && styles.reviewPlaybackDeepBlue]}>
         <Image source={playbackIcon} contentFit="contain" style={styles.reviewPlayIcon} />
         <AppText language={language} variant="caption" style={styles.reviewLabel}>{item.practice_type === 'open' ? tr('Your answer', 'คำตอบของคุณ') : tr('Your recording', 'เสียงบันทึกของคุณ')}</AppText>
         <AppText variant="caption" style={styles.reviewDuration}>{duration(recordedDuration)}</AppText>
       </Pressable>
       {error ? <AppText language={language} variant="caption" style={styles.submitError}>{error}</AppText> : null}
-      {!hasResult ? <Pressable accessibilityRole="button" onPress={() => void start()} style={styles.redoButton}>
+      {!hasResult ? <Pressable accessibilityRole="button" disabled={disabled} onPress={() => void start()} style={styles.redoButton}>
         <Image source={audioRedoImage} contentFit="contain" style={styles.redoIcon} />
         <AppText language={language} variant="caption" style={styles.redoLabel}>{tr('Record again', 'บันทึกใหม่')}</AppText>
       </Pressable> : null}
@@ -276,6 +291,7 @@ const styles = StyleSheet.create({
   translationPill: { marginTop: 8, borderWidth: 1, borderColor: '#C4A807', borderRadius: 18, backgroundColor: theme.colors.surface, paddingHorizontal: 16, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', gap: 10 },
   translationPillText: { color: '#C4A807', fontSize: 10, lineHeight: 15 },
   actionCard: { width: '100%', minHeight: 230, marginTop: 18, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 11, backgroundColor: '#D9F4FF', paddingHorizontal: 20, paddingVertical: 24, alignItems: 'center', justifyContent: 'center', boxShadow: `4px 4px 0px ${theme.colors.border}` },
+  recordingActionCard: { backgroundColor: practiceColors.incorrectPanel },
   conversationActionCard: { minHeight: 270 },
   actionTitle: { fontSize: 20, lineHeight: 28, fontWeight: '700', letterSpacing: -0.5 },
   actionHint: { marginTop: 2, color: '#777', fontSize: 12, lineHeight: 18, fontWeight: '600' },

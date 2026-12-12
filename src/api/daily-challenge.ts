@@ -1,3 +1,5 @@
+import { File } from 'expo-file-system';
+
 import { env } from '@/src/config/env';
 import { supabase } from '@/src/lib/supabase';
 import type { SpeakingEvaluation } from '@/src/types/speaking-coach';
@@ -24,7 +26,7 @@ export type DailyChallengeGrammarItem = {
   prompt: string;
   prompt_th?: string | null;
   prompt_images?: { image_key: string; url: string; alt_text?: string }[];
-  content: { text?: string; stem?: string; options?: DailyChallengeOption[]; blanks?: { id?: string; min_len?: number }[]; image_url?: string | null; [key: string]: unknown };
+  content: { audio_key?: string | null; text?: string; stem?: string; options?: DailyChallengeOption[]; blanks?: { id?: string; min_len?: number }[]; image_url?: string | null; [key: string]: unknown };
   content_th?: { text?: string; stem?: string; options?: DailyChallengeOption[] };
   example?: { text?: string; stem?: string; example_answer?: string; example_is_correct?: boolean; stem_runs?: { text?: string | null; bold?: boolean | null; underline?: boolean | null }[] } | null;
 };
@@ -103,7 +105,7 @@ export async function evaluateDailyChallengeSpeakingItem(itemId: string, uri: st
   if (error || !data.session?.access_token) throw new Error('Sign in to play the Daily Challenge.');
   if (!env.apiBaseUrl) throw new Error('Daily Challenge API is not configured.');
   const body = new FormData();
-  body.append('audio', { uri, name: file.name, type: file.mimeType } as unknown as Blob);
+  body.append('audio', new File(uri), file.name);
   const response = await fetch(`${env.apiBaseUrl.replace(/\/+$/, '')}/api/daily-challenge/items/${encodeURIComponent(itemId)}/speaking-evaluate`, {
     method: 'POST', headers: { Authorization: `Bearer ${data.session.access_token}`, Accept: 'application/json' }, body,
   });
@@ -112,7 +114,7 @@ export async function evaluateDailyChallengeSpeakingItem(itemId: string, uri: st
   return payload;
 }
 
-export async function fetchDailyChallengeAudioUrl(item: DailyChallengeVocabItem): Promise<string> {
+export async function fetchDailyChallengeAudioUrl(item: DailyChallengeVocabItem | DailyChallengeGrammarItem): Promise<string> {
   const { data, error } = await supabase.auth.getSession();
   if (error || !data.session?.access_token) throw new Error('Sign in to play Prepare audio.');
   if (!env.apiBaseUrl) throw new Error('Daily Challenge API is not configured.');

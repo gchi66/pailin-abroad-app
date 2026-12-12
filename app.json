@@ -2,7 +2,7 @@
   "expo": {
     "name": "Pailin Abroad",
     "slug": "pailin-abroad-mobile",
-    "version": "2.1.7",
+    "version": "2.1.8",
     "orientation": "portrait",
     "icon": "./assets/images/app-logo-pailin-abroad-smile.png",
     "scheme": "pailinabroadmobile",
@@ -154,7 +154,7 @@
       }
     },
     "owner": "pailin-abroad",
-    "runtimeVersion": "2.1.7",
+    "runtimeVersion": "2.1.8",
     "updates": {
       "url": "https://u.expo.dev/b8952909-9d18-4f83-945c-967226b3efd5"
     }

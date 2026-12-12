@@ -14,6 +14,7 @@ import { PageLoadingState } from '@/src/components/ui/PageLoadingState';
 import { ResponsivePageShell } from '@/src/components/ui/ResponsivePageShell';
 import { useAppSession } from '@/src/context/app-session-context';
 import { useUiLanguage } from '@/src/context/ui-language-context';
+import { posthog } from '@/src/config/posthog';
 import { usePathwayData } from '@/src/hooks/use-pathway-data';
 import { setLessonLibrarySelection } from '@/src/lib/lesson-library-selection';
 import { theme } from '@/src/theme/theme';
@@ -52,6 +53,7 @@ export function LearningProgressScreen() {
 
   useFocusEffect(useCallback(() => {
     let active = true;
+    posthog.capture('learning_progress_opened');
     void fetchDailyStreak().then((value) => { if (active) setStreak(value); }).catch(() => undefined);
     void fetchDailyChallengeStatus().then((value) => { if (active) setChallengeCompleted(value.status === 'completed'); }).catch(() => undefined);
     return () => { active = false; };
@@ -95,8 +97,8 @@ export function LearningProgressScreen() {
       </View>
 
       <View style={s.streakCard}>
-        <View style={s.headingRow}><AppText language={uiLanguage} variant="title" style={s.cardTitle}>{th ? 'สตรีค ' + streakCount + ' วัน' : streakCount + '-Day Streak'}</AppText><Pressable accessibilityRole="link" onPress={() => router.push('/(tabs)/pathway/streak-calendar')}><AppText language={uiLanguage} variant="caption" style={s.link}>{th ? 'ดูปฏิทิน →' : 'View calendar →'}</AppText></Pressable></View>
-        <AppText language={uiLanguage} variant="caption" style={s.muted}>{todayDone ? th ? 'นับการเรียนของวันนี้แล้ว!' : 'Today’s learning has been counted!' : th ? 'ทำชาเลนจ์รายวันหรือเริ่มบทเรียนเพื่อนับสตรีควันนี้!' : 'Complete the daily challenge or begin a lesson to count today!'}</AppText>
+        <View style={s.headingRow}><AppText language={uiLanguage} variant="title" style={s.cardTitle}>{streakCount === 0 ? (th ? 'เริ่มสตรีคของคุณ!' : 'Start your streak!') : th ? 'สตรีค ' + streakCount + ' วัน' : streakCount + '-Day Streak'}</AppText><Pressable accessibilityRole="link" onPress={() => router.push('/(tabs)/pathway/streak-calendar')}><AppText language={uiLanguage} variant="caption" style={s.link}>{th ? 'ดูปฏิทิน →' : 'View calendar →'}</AppText></Pressable></View>
+        <AppText language={uiLanguage} variant="caption" style={s.muted}>{streakCount === 0 ? (th ? 'ทุกนิสัยที่ดีเริ่มต้นจากวันแรก' : 'Every great habit starts with day one.') : todayDone ? th ? 'นับการเรียนของวันนี้แล้ว!' : 'Today’s learning has been counted!' : th ? 'ทำชาเลนจ์รายวันหรือเริ่มบทเรียนเพื่อนับสตรีควันนี้!' : 'Complete the daily challenge or begin a lesson to count today!'}</AppText>
         <View style={s.daysRow}>{weekDates(today).map((date, index) => {
           const done = checkedDates.has(date); const current = date === today; const missed = date < today && !done;
           return <View key={date} style={s.dayColumn}><AppText language={uiLanguage} variant="caption" style={[s.dayLabel, current && s.dayLabelCurrent]}>{(th ? DAYS_TH : DAYS_EN)[index]}</AppText><View style={[s.dayCircle, done && s.dayDone, current && (!done || !challengeCompleted) && s.dayCurrent, missed && s.dayMissed, !done && !missed && !current && s.dayFuture]}>{done ? <MaterialIcons name="check" size={25} color={theme.colors.text} /> : missed ? <MaterialIcons name="close" size={20} color="#999" /> : null}</View></View>;

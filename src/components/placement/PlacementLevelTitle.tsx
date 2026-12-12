@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, type StyleProp, type TextStyle } from 'react-native';
 
 import { AppText } from '@/src/components/ui/AppText';
 import { placementColors } from '@/src/theme/placement';
@@ -8,6 +8,7 @@ import { theme } from '@/src/theme/theme';
 type PlacementLevelTitleProps = {
   language: 'en' | 'th';
   children: string;
+  textStyle?: StyleProp<TextStyle>;
 };
 
 const OUTLINE_OFFSETS = [
@@ -21,13 +22,13 @@ const OUTLINE_OFFSETS = [
   [1, 1],
 ] as const;
 
-export function PlacementLevelTitle({ language, children }: PlacementLevelTitleProps) {
+export function PlacementLevelTitle({ language, children, textStyle }: PlacementLevelTitleProps) {
   return (
     <View style={styles.container}>
       <AppText
         language={language}
         variant="title"
-        style={[styles.text, styles.layer, styles.shadow]}>
+        style={[styles.text, textStyle, styles.layer, styles.shadow]}>
         {children}
       </AppText>
       {OUTLINE_OFFSETS.map(([x, y]) => (
@@ -35,11 +36,11 @@ export function PlacementLevelTitle({ language, children }: PlacementLevelTitleP
           key={`${x}-${y}`}
           language={language}
           variant="title"
-          style={[styles.text, styles.layer, styles.outline, { transform: [{ translateX: x }, { translateY: y }] }]}>
+          style={[styles.text, textStyle, styles.layer, styles.outline, { transform: [{ translateX: x }, { translateY: y }] }]}>
           {children}
         </AppText>
       ))}
-      <AppText language={language} variant="title" style={styles.text}>
+      <AppText language={language} variant="title" style={[styles.text, textStyle]}>
         {children}
       </AppText>
     </View>
@@ -49,8 +50,8 @@ export function PlacementLevelTitle({ language, children }: PlacementLevelTitleP
 const styles = StyleSheet.create({
   container: {
     alignSelf: 'stretch',
-    marginTop: 8,
-    marginBottom: 6,
+    marginTop: 6,
+    marginBottom: 4,
   },
   text: {
     color: placementColors.level,

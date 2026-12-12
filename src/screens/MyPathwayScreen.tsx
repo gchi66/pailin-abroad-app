@@ -649,6 +649,16 @@ export function MyPathwayScreen({ deferLoadingState = false, onReady }: MyPathwa
                 </View>
               </Stack>
 
+              {hasAccount && !hasMembership ? (
+                <Card style={styles.dailyChallengeCard}>
+                  <AppText language={uiLanguage} variant="title" style={styles.dailyChallengeTitle}>Daily Challenge ⚡</AppText>
+                  <AppText language={uiLanguage} variant="body" style={styles.dailyChallengeBody}>
+                    {uiLanguage === 'th' ? 'ฝึกภาษาอังกฤษ 5 ข้อทุกวัน เพื่อพัฒนาทักษะและสร้างสตรีคของคุณ' : 'Five English questions to sharpen your skills and build your streak.'}
+                  </AppText>
+                  <Button language={uiLanguage} title={uiLanguage === 'th' ? 'เปิด DAILY CHALLENGE →' : 'OPEN DAILY CHALLENGE →'} onPress={() => router.push('/daily-challenge-open')} style={styles.dailyChallengeButton} />
+                </Card>
+              ) : null}
+
               {hasMembership ? (
                 <PaidPathwaySections
                   language={uiLanguage}
@@ -774,6 +784,10 @@ export function MyPathwayScreen({ deferLoadingState = false, onReady }: MyPathwa
 }
 
 const styles = StyleSheet.create({
+  dailyChallengeCard: { backgroundColor: '#E2F7FF', padding: 20, gap: 12 },
+  dailyChallengeTitle: { fontSize: 24, lineHeight: 32, fontWeight: '700' },
+  dailyChallengeBody: { fontSize: 14, lineHeight: 22 },
+  dailyChallengeButton: { backgroundColor: '#2860E8', borderRadius: 28 },
   loadingBackground: {
     flex: 1,
     backgroundColor: theme.colors.background,

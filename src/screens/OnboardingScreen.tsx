@@ -36,6 +36,7 @@ import { useAppSession } from '@/src/context/app-session-context';
 import { useOnboarding } from '@/src/context/onboarding-context';
 import { useUiLanguage } from '@/src/context/ui-language-context';
 import { getPlanPackageMap, getRevenueCatOffering, isRevenueCatAvailable } from '@/src/lib/revenuecat';
+import { hasPendingDailyChallengeReturn } from '@/src/lib/pending-daily-challenge-return';
 import { takePendingLessonReturn } from '@/src/lib/pending-lesson-return';
 import { theme } from '@/src/theme/theme';
 import { usePostHog } from 'posthog-react-native';
@@ -926,6 +927,8 @@ export function OnboardingScreen() {
 
     setIsSubmitting(true);
     try {
+      // Capture the destination before profile refresh lets the route gate navigate.
+      const returnToDailyChallenge = await hasPendingDailyChallengeReturn();
       await completeOnboarding();
       await markOnboardingComplete();
       await refreshProfile();
@@ -933,6 +936,10 @@ export function OnboardingScreen() {
         skipped_password_step: skipPasswordStep,
         skipped_benefits_step: skipBenefitsStep,
       });
+      if (returnToDailyChallenge) {
+        router.replace('/daily-challenge');
+        return;
+      }
       const lessonReturn = await takePendingLessonReturn().catch(() => null);
       if (lessonReturn) {
         router.replace({

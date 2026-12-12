@@ -11,7 +11,6 @@ import {
   ActivityIndicator,
   Alert,
   Animated,
-  Image,
   LayoutAnimation,
   LayoutChangeEvent,
   ScrollView,
@@ -21,8 +20,6 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Polygon } from 'react-native-svg';
 
-import pailinThumbsUpHead from '@/assets/images/characters/pailin_thumbs_up_head.webp';
-import { getLessonsIndex, prefetchResolvedLesson } from '@/src/api/lessons';
 import {
   getPlacementAudioUrl,
   getPlacementConversations,
@@ -35,7 +32,7 @@ import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressabl
 import { InsetBorderSurface } from '@/src/components/ui/InsetBorderSurface';
 import { Card } from '@/src/components/ui/Card';
 import { LessonAudioTray } from '@/src/components/lesson/LessonAudioTray';
-import { PlacementLevelTitle } from '@/src/components/placement/PlacementLevelTitle';
+import { PlacementDailyChallengeResult } from '@/src/components/placement/PlacementDailyChallengeResult';
 import { SpeakingCoachLoader } from '@/src/components/speaking/SpeakingCoachLoader';
 import { ResponsivePageShell } from '@/src/components/ui/ResponsivePageShell';
 import { LanguageToggle } from '@/src/components/ui/LanguageToggle';
@@ -43,7 +40,6 @@ import { Stack } from '@/src/components/ui/Stack';
 import { useAppSession } from '@/src/context/app-session-context';
 import { useUiLanguage } from '@/src/context/ui-language-context';
 import { posthog } from '@/src/config/posthog';
-import { queueLessonLibraryPreview, setLessonLibrarySelection } from '@/src/lib/lesson-library-selection';
 import { placementColors } from '@/src/theme/placement';
 import { theme } from '@/src/theme/theme';
 
@@ -63,12 +59,6 @@ const configurePlacementPlayback = async (resetSession = false) => {
   await setIsAudioActiveAsync(true);
 };
 
-const getLevelStageLabel = (level: number) => {
-  if (level <= 4) return 'ระดับเริ่มต้น';
-  if (level <= 8) return 'ระดับกลาง';
-  return 'ระดับสูง';
-};
-
 const formatTime = (seconds: number) => {
   const wholeSeconds = Math.max(0, Math.floor(seconds || 0));
   const minutes = Math.floor(wholeSeconds / 60);
@@ -86,16 +76,13 @@ export function PlacementTestScreen() {
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [resultLevel, setResultLevel] = useState<number | null>(null);
   const [isCalculating, setIsCalculating] = useState(false);
-  const [resultLessonId, setResultLessonId] = useState<string | null>(null);
-  const [isResultLessonLoading, setIsResultLessonLoading] = useState(false);
-  const [isResultButtonPressed, setIsResultButtonPressed] = useState(false);
   const [hasStartedAudio, setHasStartedAudio] = useState(false);
   const [audioRate, setAudioRate] = useState(1);
   const [introTrackWidth, setIntroTrackWidth] = useState(0);
   const delayedPlaybackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const calculationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isSavingResultRef = useRef(false);
-  const resultReveal = useRef(new Animated.Value(0)).current;
+  const [resultReveal] = useState(() => new Animated.Value(0));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isAudioSessionReady, setIsAudioSessionReady] = useState(false);
@@ -289,22 +276,6 @@ export function PlacementTestScreen() {
         return;
       }
       posthog.capture('placement_test_completed', { result_level: level });
-      setIsResultLessonLoading(true);
-      setResultLessonId(null);
-
-      void getLessonsIndex()
-        .then((lessons) => {
-          const firstLesson = lessons.find(
-            (lesson) => lesson.level === level && lesson.lesson_order === 1
-          );
-          setResultLessonId(firstLesson?.id ?? null);
-          if (firstLesson?.id) {
-            prefetchResolvedLesson(firstLesson.id, 'th');
-          }
-        })
-        .catch(() => setResultLessonId(null))
-        .finally(() => setIsResultLessonLoading(false));
-
       calculationTimerRef.current = setTimeout(() => {
         calculationTimerRef.current = null;
         LayoutAnimation.configureNext({
@@ -323,26 +294,6 @@ export function PlacementTestScreen() {
     }
   };
 
-  const openResultLesson = () => {
-    if (!resultLessonId) return;
-    const stage = resultLevel && resultLevel <= 4
-      ? 'Beginner'
-      : resultLevel && resultLevel <= 8
-        ? 'Intermediate'
-        : 'Advanced';
-    setLessonLibrarySelection({
-      stage,
-      level: resultLevel,
-      lessonId: resultLessonId,
-      route: 'free-library',
-    });
-    queueLessonLibraryPreview(resultLessonId);
-    router.dismissAll();
-    router.navigate({
-      pathname: '/(tabs)/lessons/free-library',
-    });
-  };
-
   const goToNextQuestion = () => {
     if (!conversation || !currentQuestion || answers[currentQuestion.id] === undefined) return;
 
@@ -353,6 +304,12 @@ export function PlacementTestScreen() {
 
     void submitConversation();
   };
+
+  if (resultLevel !== null) {
+    return <Animated.View style={{ flex: 1, opacity: resultReveal }}>
+      <PlacementDailyChallengeResult level={resultLevel} />
+    </Animated.View>;
+  }
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
@@ -381,87 +338,6 @@ export function PlacementTestScreen() {
                 <SpeakingCoachLoader
                   accessibilityLabel={uiLanguage === 'en' ? 'Calculating placement result' : 'กำลังคำนวณผลการวัดระดับ'}
                 />
-              </View>
-            ) : resultLevel !== null ? (
-              <View style={styles.outcomeSlot}>
-                <View style={styles.outcomeCardWrap}>
-                  <View pointerEvents="none" style={styles.outcomeCardShadow} />
-                  <View style={[styles.outcomeCard, styles.resultCard]}>
-                    <InsetBorderSurface backgroundColor={theme.colors.surface} borderRadius={theme.radii.lg} borderWidth={1.5} />
-                    <Animated.View
-                        style={[
-                          styles.resultContent,
-                          {
-                            opacity: resultReveal,
-                            transform: [
-                              {
-                                translateY: resultReveal.interpolate({
-                                  inputRange: [0, 1],
-                                  outputRange: [-12, 0],
-                                }),
-                              },
-                            ],
-                          },
-                        ]}>
-                        <Image
-                          source={pailinThumbsUpHead}
-                          style={styles.resultImage}
-                          resizeMode="contain"
-                        />
-                        <AppText language={uiLanguage} variant="muted" style={styles.resultEyebrow}>
-                          {uiLanguage === 'en' ? 'YOUR STARTING POINT' : 'จุดเริ่มต้นของคุณ'}
-                        </AppText>
-                        <PlacementLevelTitle language={uiLanguage}>
-                          {uiLanguage === 'en' ? `Level ${resultLevel}` : `ระดับ ${resultLevel}`}
-                        </PlacementLevelTitle>
-                        <AppText language={uiLanguage} variant="body" style={styles.resultLevelSubtitle}>
-                          {uiLanguage === 'en'
-                            ? resultLevel <= 4 ? 'BEGINNER' : resultLevel <= 8 ? 'INTERMEDIATE' : 'ADVANCED'
-                            : getLevelStageLabel(resultLevel)}
-                        </AppText>
-
-                        <AppText language={uiLanguage} variant="body" style={styles.resultPrimer}>
-                          {uiLanguage === 'en'
-                            ? 'Pailin will explore Los Angeles with her new friend Chloe! They have a week before school starts.'
-                            : 'ไพลินเพิ่งย้ายจากกรุงเทพฯ มาอยู่อินล็อก ที่สวอนสวรรค์! ตอนนี้เธออยู่ที่งานปฐมนิเทศของโรงเรียน ซึ่งเป็นสถานที่ที่เธอจะได้เจอเพื่อนนักเรียนแลกเปลี่ยนมากมาย!'}
-                        </AppText>
-
-                        <View style={styles.resultButtonWrap}>
-                          <View
-                            pointerEvents="none"
-                            style={[
-                              styles.resultButtonShadow,
-                              isResultButtonPressed ? styles.resultButtonShadowPressed : null,
-                            ]}
-                          />
-                          <Button
-                            insetBorder
-                            language={uiLanguage}
-                            size="compact"
-                            title={isResultLessonLoading ? (uiLanguage === 'en' ? 'Loading...' : 'กำลังโหลด...') : (uiLanguage === 'en' ? 'BEGIN YOUR FIRST LESSON' : 'เริ่มบทเรียนแรกของคุณ')}
-                            disabled={isResultLessonLoading || !resultLessonId}
-                            disabledStyle={styles.resultButtonDisabledOpacity}
-                            onPress={openResultLesson}
-                            onPressIn={() => setIsResultButtonPressed(true)}
-                            onPressOut={() => setIsResultButtonPressed(false)}
-                            style={[
-                              styles.resultButton,
-                              isResultLessonLoading || !resultLessonId
-                                ? styles.resultButtonDisabled
-                                : null,
-                              isResultButtonPressed ? styles.resultButtonPressed : null,
-                            ]}
-                          />
-                        </View>
-
-                        {!isResultLessonLoading && !resultLessonId ? (
-                          <AppText language="th" variant="muted" style={styles.resultErrorText}>
-                            ไม่พบบทเรียน กรุณาลองอีกครั้ง
-                          </AppText>
-                        ) : null}
-                    </Animated.View>
-                  </View>
-                </View>
               </View>
             ) : conversation && !hasStartedAudio ? (
               <View style={styles.audioCardWrap}>
@@ -673,62 +549,7 @@ const styles = StyleSheet.create({
   listeningContent: { justifyContent: 'center' },
   outcomeContent: { justifyContent: 'center' },
   pageShell: { width: '100%' },
-  outcomeSlot: {
-    width: '100%',
-    justifyContent: 'flex-start',
-  },
-  outcomeCardWrap: {
-    width: '100%',
-    maxWidth: 440,
-    alignSelf: 'center',
-    position: 'relative',
-  },
-  outcomeCardShadow: {
-    ...StyleSheet.absoluteFill,
-    transform: [{ translateX: 5 }, { translateY: 6 }],
-    borderRadius: theme.radii.lg,
-    backgroundColor: theme.colors.shadow,
-  },
-  outcomeCard: {
-    width: '100%',
-    alignItems: 'center',
-    overflow: 'hidden',
-    borderRadius: theme.radii.lg,
-    backgroundColor: theme.colors.border,
-  },
   calculatingContent: { minHeight: 360, alignItems: 'center', justifyContent: 'center' },
-  resultCard: { paddingHorizontal: 30, paddingTop: 28, paddingBottom: 30 },
-  resultContent: { width: '100%', alignItems: 'center' },
-  resultImage: { width: 112, height: 112, transform: [{ scaleX: -1 }] },
-  resultEyebrow: {
-    marginTop: 8,
-    color: '#747474',
-    fontSize: 11,
-    lineHeight: 17,
-    letterSpacing: 1.1,
-    textAlign: 'center',
-  },
-  resultLevelSubtitle: { color: placementColors.level, fontSize: 14, lineHeight: 20, textAlign: 'center' },
-  resultPrimer: { marginTop: 22, fontSize: 14, lineHeight: 21, textAlign: 'center' },
-  resultButtonWrap: { width: '100%', marginTop: 26, position: 'relative' },
-  resultButtonShadow: {
-    ...StyleSheet.absoluteFill,
-    transform: [{ translateX: 4 }, { translateY: 5 }],
-    borderRadius: theme.radii.xl,
-    backgroundColor: theme.colors.shadow,
-  },
-  resultButtonShadowPressed: { opacity: 0 },
-  resultButton: {
-    minHeight: 48,
-    borderWidth: 1.5,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radii.xl,
-    backgroundColor: placementColors.blue,
-  },
-  resultButtonPressed: { transform: [{ translateX: 4 }, { translateY: 5 }] },
-  resultButtonDisabled: { backgroundColor: '#CFCFCF' },
-  resultButtonDisabledOpacity: { opacity: 1 },
-  resultErrorText: { marginTop: 12, color: theme.colors.primary, textAlign: 'center' },
   audioCardWrap: {
     width: '100%',
     maxWidth: 440,

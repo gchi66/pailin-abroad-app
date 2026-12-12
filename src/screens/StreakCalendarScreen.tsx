@@ -10,6 +10,7 @@ import { AppText } from '@/src/components/ui/AppText';
 import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
 import { ResponsivePageShell } from '@/src/components/ui/ResponsivePageShell';
 import { useUiLanguage } from '@/src/context/ui-language-context';
+import { posthog } from '@/src/config/posthog';
 import { theme } from '@/src/theme/theme';
 
 const DAYS_EN = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
@@ -26,6 +27,7 @@ export function StreakCalendarScreen() {
 
   useFocusEffect(useCallback(() => {
     let active = true;
+    posthog.capture('streak_calendar_opened');
     void fetchDailyStreakCalendar().then((value) => { if (active) { setCalendar(value); setError(false); } })
       .catch(() => { if (active) setError(true); });
     return () => { active = false; };
@@ -55,9 +57,9 @@ export function StreakCalendarScreen() {
 
       <View style={s.calendarCard}>
         <View style={s.monthHeader}>
-          <Pressable accessibilityRole="button" accessibilityLabel={th ? 'เดือนก่อน' : 'Previous month'} onPress={() => setMonthOffset((value) => value - 1)} style={s.monthArrow}><MaterialIcons name="chevron-left" size={24} color={theme.colors.text} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={th ? 'เดือนก่อน' : 'Previous month'} onPress={() => { posthog.capture('streak_calendar_month_changed', { direction: 'previous' }); setMonthOffset((value) => value - 1); }} style={s.monthArrow}><MaterialIcons name="chevron-left" size={24} color={theme.colors.text} /></Pressable>
           <AppText language={uiLanguage} variant="title" style={s.monthTitle}>{monthLabel}</AppText>
-          <Pressable accessibilityRole="button" accessibilityLabel={th ? 'เดือนถัดไป' : 'Next month'} accessibilityState={{ disabled: monthOffset >= 0 }} disabled={monthOffset >= 0} onPress={() => setMonthOffset((value) => Math.min(0, value + 1))} style={s.monthArrow}><MaterialIcons name="chevron-right" size={24} color={monthOffset >= 0 ? '#C7C7C7' : theme.colors.text} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={th ? 'เดือนถัดไป' : 'Next month'} accessibilityState={{ disabled: monthOffset >= 0 }} disabled={monthOffset >= 0} onPress={() => { posthog.capture('streak_calendar_month_changed', { direction: 'next' }); setMonthOffset((value) => Math.min(0, value + 1)); }} style={s.monthArrow}><MaterialIcons name="chevron-right" size={24} color={monthOffset >= 0 ? '#C7C7C7' : theme.colors.text} /></Pressable>
         </View>
         <View style={s.weekdayRow}>{(th ? DAYS_TH : DAYS_EN).map((day, index) => <AppText key={index} language={uiLanguage} variant="caption" style={s.weekday}>{day}</AppText>)}</View>
         <View style={s.grid}>{cells.map((day, index) => {

@@ -27,6 +27,7 @@ import { LanguageToggle } from '@/src/components/ui/LanguageToggle';
 import { useAppSession } from '@/src/context/app-session-context';
 import { useUiLanguage } from '@/src/context/ui-language-context';
 import { createNeoShadow } from '@/src/theme/shadows';
+import { clearPendingDailyChallengeReturn, hasPendingDailyChallengeReturn } from '@/src/lib/pending-daily-challenge-return';
 import { theme } from '@/src/theme/theme';
 import { usePostHog } from 'posthog-react-native';
 
@@ -227,7 +228,10 @@ export function AuthScreen() {
     setIsGuestSubmitting(true);
     posthog.capture('guest_mode_started');
     try {
+      const fromDailyChallenge = await hasPendingDailyChallengeReturn();
+      await clearPendingDailyChallengeReturn();
       await continueAsGuest();
+      if (fromDailyChallenge) { router.replace('/(tabs)'); return; }
       router.replace({
         pathname: '/placement-entry',
         params: { source: 'guest' },

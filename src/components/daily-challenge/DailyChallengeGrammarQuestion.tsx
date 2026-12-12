@@ -1,3 +1,4 @@
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import React, { useRef, useState } from 'react';
 import { Image, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -28,7 +29,7 @@ const lessonImageUrl = (value: string) => {
 const cleanPrompt = (value: string) => value.replace(PROMPT_IMAGE_RE, '').trim();
 
 export function DailyChallengeGrammarQuestion({
-  item, answer, onChange, disabled, language, needsRewrite, correct,
+  item, answer, onChange, disabled, language, needsRewrite, correct, audioPlaying, onAudio,
 }: {
   item: DailyChallengeGrammarItem;
   answer: GrammarAnswer;
@@ -37,6 +38,8 @@ export function DailyChallengeGrammarQuestion({
   language: 'en' | 'th';
   needsRewrite: boolean;
   correct?: boolean;
+  audioPlaying: boolean;
+  onAudio: () => void;
 }) {
   const type = item.exercise_type;
   const stem = item.content.stem || item.content.text || '';
@@ -75,10 +78,14 @@ export function DailyChallengeGrammarQuestion({
       {type === 'fill_blank' ? (
         <PracticeSurface style={styles.questionSurface}>
           {questionImageUrl ? <Image source={{ uri: questionImageUrl }} style={styles.questionImage} resizeMode="contain" /> : null}
+          {item.content.audio_key ? <Pressable accessibilityRole="button" accessibilityLabel={language === 'th' ? 'ฟังเสียง' : audioPlaying ? 'Pause question audio' : 'Play question audio'} onPress={onAudio} style={styles.audioButton}>
+            <MaterialIcons name={audioPlaying ? 'pause' : 'volume-up'} size={30} color="#286BEA" />
+          </Pressable> : null}
           <View style={styles.blankRow}>
             {blankParts.map((part, index) => /^_{2,}$/.test(part) ? (
               <ScriptAwareTextInput key={index} accessibilityLabel={language === 'th' ? 'พิมพ์คำตอบ' : 'Type answer'} value={selected} onChangeText={onChange} editable={!disabled} autoCapitalize="none" autoCorrect={false} style={styles.blankInput} />
             ) : <AppText key={index} language="en" variant="body" style={styles.stem}>{part}</AppText>)}
+            {!/_{2,}/.test(stem) ? <ScriptAwareTextInput accessibilityLabel={language === 'th' ? 'พิมพ์คำตอบ' : 'Type answer'} value={selected} onChangeText={onChange} editable={!disabled} autoCapitalize="none" autoCorrect={false} style={styles.blankInput} /> : null}
           </View>
           {language === 'th' && thaiStem ? <AppText language="th" variant="body" style={styles.translation}>{thaiStem}</AppText> : null}
         </PracticeSurface>
@@ -180,6 +187,7 @@ const styles = StyleSheet.create({
   questionImage: { width: '100%', height: 140 },
   stem: { ...practicePresentation.prompt, fontSize: 20, lineHeight: 29 },
   translation: { ...practicePresentation.translation, marginTop: 6 },
+  audioButton: { alignSelf: 'center', padding: 12, marginBottom: 10, borderRadius: 28, backgroundColor: '#FFF' },
   blankRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5 },
   blankInput: { width: 115, height: 42, borderWidth: 1.5, borderColor: theme.colors.text, borderRadius: 10, backgroundColor: '#FFF', paddingHorizontal: 10, fontSize: 17 },
   options: { gap: 10, marginTop: 16 },

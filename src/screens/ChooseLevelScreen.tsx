@@ -31,13 +31,13 @@ const COPY = {
   en: {
     title: 'What is your English level?',
     body: 'You can change your level later at any time!',
-    start: 'BEGIN YOUR FIRST LESSON',
+    start: 'CONTINUE',
     test: 'Not sure yet? Take a short placement test instead!',
   },
   th: {
     title: 'ระดับอังกฤษคุณคือระดับไหน?',
     body: 'คุณสามารถเปลี่ยนระดับในภายหลังได้ตลอดเวลา!',
-    start: 'เริ่มบทเรียนแรกของคุณ',
+    start: 'ดำเนินการต่อ',
     test: 'ยังไม่แน่ใจใช่ไหม? มาทำแบบทดสอบวัดระดับสั้นๆ แทนได้นะ!',
   },
 } as const;

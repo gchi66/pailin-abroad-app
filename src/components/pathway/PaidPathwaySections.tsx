@@ -114,7 +114,6 @@ export function PaidPathwaySections({ language, lessonsCompleted, levelsComplete
               {completed ? (th ? 'สำเร็จแล้ว!' : 'COMPLETE!') : closed ? (th ? 'ปิดแล้ว' : 'CLOSED')
                 : challenge?.status === 'in_progress' ? (th ? 'ทำต่อ' : 'CONTINUE') : (th ? 'เริ่ม' : 'START')}
             </AppText>
-            {completed ? <MaterialIcons name="check" size={veryNarrowChallenge ? 14 : narrowChallenge ? 16 : 18} color={theme.colors.text} /> : null}
           </Pressable>
         </View>
       </View>
@@ -122,12 +121,12 @@ export function PaidPathwaySections({ language, lessonsCompleted, levelsComplete
       <View style={s.streakCard}>
         <View style={s.streakTitleRow}>
           <AppText language={language} variant="title" style={s.streakTitle}>
-            {th ? `สตรีค ${streakCount} วัน` : `${streakCount}-Day Streak`}
+            {streakCount === 0 ? (th ? 'เริ่มสตรีคของคุณ!' : 'Start your streak!') : th ? `สตรีค ${streakCount} วัน` : `${streakCount}-Day Streak`}
           </AppText>
           {todayDone ? <MaterialIcons name="check" size={24} color={theme.colors.text} /> : null}
         </View>
         <AppText language={language} variant="caption" style={s.muted}>
-          {todayDone ? (th ? 'นับการเรียนของวันนี้แล้ว!' : 'Today’s learning has been counted!')
+          {streakCount === 0 ? (th ? 'ทุกนิสัยที่ดีเริ่มต้นจากวันแรก' : 'Every great habit starts with day one.') : todayDone ? (th ? 'นับการเรียนของวันนี้แล้ว!' : 'Today’s learning has been counted!')
             : (th ? 'ทำชาเลนจ์รายวันหรือเริ่มบทเรียนเพื่อนับสตรีควันนี้!' : 'Complete the daily challenge or begin a lesson to count today!')}
         </AppText>
         <View style={s.daysRow}>

@@ -104,6 +104,23 @@ PostHog automatically captures app lifecycle events, route screen views, support
 
 Screen views and touch autocapture are useful for discovery but should not replace named outcome events in funnels.
 
+### Daily Challenge and Pathway progress
+
+The app captures these events for the paid Pathway flow:
+
+| Event | When it fires | Useful measurement |
+|---|---|---|
+| `daily_challenge_opened` | Live Daily Challenge screen opens | Unique people who tried to enter |
+| `daily_challenge_session_opened` | The challenge API returns a session | Unique people who loaded a playable or completed session; break down by `status` |
+| `daily_challenge_completed` | The final answer succeeds | Unique completers and completion rate versus session opens; break down by `level` or `score` |
+| `learning_progress_opened` | Learning Progress page gains focus | Unique progress-page visitors |
+| `streak_calendar_opened` | My Streak Calendar gains focus | Unique calendar visitors |
+| `streak_calendar_month_changed` | A previous or next month is selected | Calendar browsing, broken down by `direction` |
+
+Challenge events exclude admin preview mode. `session_id`, level, status, counts, and score are sent; learner answers and recordings are not. A challenge session can be reopened, so count unique users for adoption and use the `daily_challenge_sessions` database table for canonical session/completion totals. The 2.1.8 TestFlight binary was built before these custom events were added; ship a compatible EAS Update or a later build before expecting them in production PostHog.
+
+For an adoption dashboard, add weekly unique-user trends for `daily_challenge_session_opened`, `daily_challenge_completed`, `learning_progress_opened`, and `streak_calendar_opened`. Add a person-level funnel from session opened to completed, and filter person property `is_paid = true` when reporting paid-account usage. Screen views (`$screen`) remain available for the same routes, but opening a screen does not prove a challenge was completed.
+
 ## Privacy rules
 
 - Never send names, email addresses, passwords, contact-message bodies, learner answers, transcripts, recordings, or access tokens as event properties.

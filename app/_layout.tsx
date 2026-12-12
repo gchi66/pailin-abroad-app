@@ -21,6 +21,7 @@ import { DebutPromoCampaignProvider } from '@/src/context/debut-promo-campaign-c
 import { OnboardingProvider } from '@/src/context/onboarding-context';
 import { OpeningScreenProvider, useOpeningScreen } from '@/src/context/opening-screen-context';
 import { UiLanguageProvider, useUiLanguage } from '@/src/context/ui-language-context';
+import { hasPendingDailyChallengeReturn } from '@/src/lib/pending-daily-challenge-return';
 import { takePendingLessonReturn } from '@/src/lib/pending-lesson-return';
 import { theme } from '@/src/theme/theme';
 
@@ -133,22 +134,26 @@ function AppRouteGate() {
 
     if (shouldResolveAuthenticatedEntryRoute) {
       let isActive = true;
-      void takePendingLessonReturn()
-        .then((destination) => {
-          if (!isActive) return;
-          if (destination) {
-            router.replace({
-              pathname: '/lessons/[id]',
-              params: {
-                id: destination.lessonId,
-                overview: '1',
-                ...(destination.libraryRoute ? { libraryRoute: destination.libraryRoute } : {}),
-              },
-            });
-            return;
-          }
-          router.replace('/(tabs)');
-        })
+      void (async () => {
+        if (await hasPendingDailyChallengeReturn()) {
+          if (isActive) router.replace('/daily-challenge');
+          return;
+        }
+        const destination = await takePendingLessonReturn();
+        if (!isActive) return;
+        if (destination) {
+          router.replace({
+            pathname: '/lessons/[id]',
+            params: {
+              id: destination.lessonId,
+              overview: '1',
+              ...(destination.libraryRoute ? { libraryRoute: destination.libraryRoute } : {}),
+            },
+          });
+          return;
+        }
+        router.replace('/(tabs)');
+      })()
         .catch(() => {
           if (isActive) router.replace('/(tabs)');
         });
@@ -163,7 +168,11 @@ function AppRouteGate() {
     }
 
     if (shouldRedirectToApp) {
-      router.replace('/(tabs)');
+      let active = true;
+      void hasPendingDailyChallengeReturn().then((pending) => {
+        if (active) router.replace(pending ? '/daily-challenge' : '/(tabs)');
+      }).catch(() => { if (active) router.replace('/(tabs)'); });
+      return () => { active = false; };
     }
   }, [
     hasAccount,
