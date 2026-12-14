@@ -67,7 +67,7 @@ import {
   LessonRichSectionIntro,
   LessonSectionIntroType,
 } from '@/src/components/lesson/LessonRichSectionIntro';
-import { LessonSnippetAudioButton } from '@/src/components/lesson/LessonSnippetAudioButton';
+import { LessonPracticeAudioRow, LessonSnippetAudioButton } from '@/src/components/lesson/LessonSnippetAudioButton';
 import { PhraseTextLane } from '@/src/components/lesson/PhraseTextLane';
 import { ExerciseSetResultCard } from '@/src/components/practice/ExerciseSetResultCard';
 import {
@@ -10222,28 +10222,15 @@ export default function LessonDetailShellScreen() {
     const isLoading = activeSnippetKey === resolvedAudioKey && isSnippetLoading;
 
     return (
-      <View key={`${keyPrefix}-audio`} style={styles.practiceItemAudioRow}>
-        <LessonSnippetAudioButton
-          accessibilityLabel={
-            pageLanguage === 'th'
-              ? isPlaying
-                ? 'หยุดเสียงแบบฝึกหัด'
-                : 'เล่นเสียงแบบฝึกหัด'
-              : isPlaying
-                ? 'Pause practice audio'
-                : 'Play practice audio'
-          }
-          disabled={!snippet}
-          isLoading={isLoading}
-          isPlaying={isPlaying}
-          onPress={() => {
-            void handleToggleSnippet(snippet);
-          }}
-        />
-        <AppText language={pageLanguage} variant="caption" style={styles.practiceItemAudioLabel}>
-          {pageLanguage === 'th' ? 'ฟังเสียง' : 'Listen'}
-        </AppText>
-      </View>
+      <LessonPracticeAudioRow
+        key={`${keyPrefix}-audio`}
+        language={pageLanguage}
+        accessibilityLabel={pageLanguage === 'th' ? isPlaying ? 'หยุดเสียงแบบฝึกหัด' : 'เล่นเสียงแบบฝึกหัด' : isPlaying ? 'Pause practice audio' : 'Play practice audio'}
+        disabled={!snippet}
+        isLoading={isLoading}
+        isPlaying={isPlaying}
+        onPress={() => { void handleToggleSnippet(snippet); }}
+      />
     );
   };
 
@@ -18914,16 +18901,6 @@ const styles = StyleSheet.create({
   },
   practicePromptAudioLabel: {
     color: theme.colors.mutedText,
-  },
-  practiceItemAudioRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing.xs,
-    marginBottom: 2,
-  },
-  practiceItemAudioLabel: {
-    color: theme.colors.mutedText,
-    fontWeight: theme.typography.weights.medium,
   },
   practiceQuestionCard: {
     gap: theme.spacing.sm,

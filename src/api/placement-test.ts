@@ -4,7 +4,7 @@ import { supabase } from '@/src/lib/supabase';
 
 const GUEST_PLACEMENT_KEY = 'pailin-abroad.guest-placement-result';
 // Starting levels include Level 6 from the manual level selector.
-const PLACEMENT_LEVELS = new Set([1, 2, 5, 6, 9, 13]);
+const PLACEMENT_LEVELS = new Set([1, 2, 5, 6, 9]);
 
 export async function savePlacementResult(level: number, userId: string | null): Promise<void> {
   if (!PLACEMENT_LEVELS.has(level)) {

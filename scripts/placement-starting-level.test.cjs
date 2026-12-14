@@ -69,3 +69,23 @@ test('save failures reject so the result screen can retry before starting the ch
   const state = setup({ updateError: { message: 'Offline' } });
   await assert.rejects(state.savePlacementResult(2, 'account'), /Offline/);
 });
+
+
+test('placement cannot save a result above level 9 for an account or guest', async () => {
+  const state = setup();
+  for (const level of [10, 11, 12, 13, 16]) {
+    await assert.rejects(state.savePlacementResult(level, 'account'), /Invalid placement level/);
+    await assert.rejects(state.savePlacementResult(level, null), /Invalid placement level/);
+  }
+  assert.equal(state.updates.length, 0);
+  assert.equal(state.storage.size, 0);
+});
+
+test('a stored guest result above level 9 cannot be transferred into an account', async () => {
+  const state = setup();
+  await state.savePlacementResult(9, null);
+  const key = [...state.storage.keys()][0];
+  state.storage.set(key, JSON.stringify({ level: 13, completedAt: new Date().toISOString() }));
+  await assert.rejects(state.transferGuestPlacementResult('account'), /Saved guest placement result is invalid/);
+  assert.equal(state.updates.length, 0);
+});

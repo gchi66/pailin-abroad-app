@@ -8,6 +8,7 @@ import { fetchDailyStreak, fetchUserCompletedLessons, fetchUserStats, type Daily
 import { resourceCardImages } from '@/src/assets/resource-images';
 import challengeLightning from '@/assets/images/daily-challenge/challenge-streak-lightning.png';
 import { AndroidNeoShadowLayer } from '@/src/components/ui/AndroidNeoShadowLayer';
+import { StreakWeekRow } from '@/src/components/StreakWeekRow';
 import { AppText } from '@/src/components/ui/AppText';
 import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
 import { theme } from '@/src/theme/theme';
@@ -23,21 +24,6 @@ type Props = {
   levelLessonIds: string[];
   initialStreak: number;
 };
-
-const DAYS_EN = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-const DAYS_TH = ['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'];
-
-function weekDays(today: string) {
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(today) ? new Date(`${today}T12:00:00Z`) : new Date();
-  const index = (date.getUTCDay() + 6) % 7;
-  const monday = new Date(date);
-  monday.setUTCDate(date.getUTCDate() - index);
-  return Array.from({ length: 7 }, (_, day) => {
-    const value = new Date(monday);
-    value.setUTCDate(monday.getUTCDate() + day);
-    return value.toISOString().slice(0, 10);
-  });
-}
 
 export function PaidPathwaySections({ language, lessonsCompleted, levelsCompleted, level,
   levelCompleted, levelTotal, levelLessonIds, initialStreak }: Props) {
@@ -67,13 +53,10 @@ export function PaidPathwaySections({ language, lessonsCompleted, levelsComplete
   const streakCount = streak
     ? todayDone ? streak.daily_streak : Math.max(0, (streak.streak_if_completed_today ?? 1) - 1)
     : initialStreak;
-  const today = streak?.opened_on ?? new Date().toISOString().slice(0, 10);
   const availableChallengeWidth = challengeWidth || windowWidth - 36;
   const narrowChallenge = availableChallengeWidth < 355;
   const veryNarrowChallenge = availableChallengeWidth < 310;
   const stackedChallenge = availableChallengeWidth < 275;
-  const dates = weekDays(today);
-  const checkedDates = new Set(streak?.week_completed_dates ?? (todayDone ? [today] : []));
   const currentLevelCompleted = freshLevelCompleted ?? levelCompleted;
   const progressPercent = levelTotal > 0 ? Math.min(100, Math.round(currentLevelCompleted / levelTotal * 100)) : 0;
 
@@ -111,7 +94,7 @@ export function PaidPathwaySections({ language, lessonsCompleted, levelsComplete
               veryNarrowChallenge && s.challengeButtonVeryNarrow, stackedChallenge && s.challengeButtonStacked]}>
             <AppText language={language} variant="caption" style={[s.buttonText,
               narrowChallenge && s.buttonTextNarrow, veryNarrowChallenge && s.buttonTextVeryNarrow]}>
-              {completed ? (th ? 'สำเร็จแล้ว!' : 'COMPLETE!') : closed ? (th ? 'ปิดแล้ว' : 'CLOSED')
+              {completed ? (th ? 'สำเร็จแล้ว' : 'COMPLETE') : closed ? (th ? 'ปิดแล้ว' : 'CLOSED')
                 : challenge?.status === 'in_progress' ? (th ? 'ทำต่อ' : 'CONTINUE') : (th ? 'เริ่ม' : 'START')}
             </AppText>
           </Pressable>
@@ -129,24 +112,7 @@ export function PaidPathwaySections({ language, lessonsCompleted, levelsComplete
           {streakCount === 0 ? (th ? 'ทุกนิสัยที่ดีเริ่มต้นจากวันแรก' : 'Every great habit starts with day one.') : todayDone ? (th ? 'นับการเรียนของวันนี้แล้ว!' : 'Today’s learning has been counted!')
             : (th ? 'ทำชาเลนจ์รายวันหรือเริ่มบทเรียนเพื่อนับสตรีควันนี้!' : 'Complete the daily challenge or begin a lesson to count today!')}
         </AppText>
-        <View style={s.daysRow}>
-          {dates.map((date, index) => {
-            const done = checkedDates.has(date);
-            const current = date === today;
-            const missed = date < today && !done;
-            return <View key={date} style={s.dayColumn}>
-              <AppText language={language} variant="caption" style={[s.dayLabel, current && s.dayLabelToday,
-                current && { fontFamily: language === 'th' ? theme.typography.fontFaces.th.bold : theme.typography.fontFaces.en.extraBold }]}>
-                {(th ? DAYS_TH : DAYS_EN)[index]}
-              </AppText>
-              <View style={[s.dayCircle, done && s.dayDone, current && (!done || !completed) && s.dayToday,
-                missed && s.dayMissed, !missed && !done && !current && s.dayFuture]}>
-                {done ? <MaterialIcons name="check" size={25} color={theme.colors.text} /> : null}
-                {missed ? <MaterialIcons name="close" size={20} color="#999999" /> : null}
-              </View>
-            </View>;
-          })}
-        </View>
+        <StreakWeekRow language={language} streak={streak} challengeCompleted={completed} />
       </View>
 
       <View style={s.shadowWrap}>
@@ -226,15 +192,6 @@ const s = StyleSheet.create({
   streakCard: { minHeight: 158, borderWidth: 1.5, borderColor: '#99C64F', borderRadius: 10, backgroundColor: '#EBFFCA', paddingHorizontal: 16, paddingTop: 17, paddingBottom: 20 },
   streakTitleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   streakTitle: { fontSize: 21, lineHeight: 28, fontFamily: theme.typography.fontFaces.en.bold },
-  daysRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 },
-  dayColumn: { alignItems: 'center', gap: 8 },
-  dayLabel: { fontSize: 13, lineHeight: 18, color: '#666666' },
-  dayLabelToday: { color: theme.colors.text },
-  dayCircle: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
-  dayDone: { backgroundColor: '#B9E671' },
-  dayToday: { borderWidth: 1.5, borderColor: '#99C64F', backgroundColor: '#FFFFFF' },
-  dayMissed: { backgroundColor: '#FFFFFF' },
-  dayFuture: { backgroundColor: '#FFFFFF', borderWidth: 1, borderStyle: 'dashed', borderColor: '#C9C9C9' },
   statsCard: { borderWidth: 1.5, borderColor: theme.colors.text, borderRadius: 10, backgroundColor: '#FFFFFF', padding: 15, minHeight: 218 },
   statsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   statsTitle: { fontSize: 21, lineHeight: 28, fontFamily: theme.typography.fontFaces.en.bold },

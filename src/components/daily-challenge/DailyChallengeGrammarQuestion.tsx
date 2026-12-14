@@ -1,11 +1,11 @@
-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import React, { useRef, useState } from 'react';
 import { Image, ScrollView, StyleSheet, View } from 'react-native';
 
 import pailin from '@/assets/images/daily-challenge/challenge-question-pailin-2.webp';
+import { LessonSnippetAudioButton } from '@/src/components/lesson/LessonSnippetAudioButton';
 import { type DailyChallengeGrammarItem } from '@/src/api/daily-challenge';
 import { env } from '@/src/config/env';
-import { PracticeJudgmentButtons, PracticeSectionLabel, PracticeSurface, SentenceTransformExampleDisclosure, practicePresentation } from '@/src/components/practice/PracticeExerciseUI';
+import { PracticeJudgmentButtons, PracticeSectionLabel, PracticeSurface, SentenceTransformExampleDisclosure, practiceColors, practicePresentation } from '@/src/components/practice/PracticeExerciseUI';
 import { AppText } from '@/src/components/ui/AppText';
 import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
 import { ScriptAwareTextInput } from '@/src/components/ui/ScriptAwareTextInput';
@@ -61,6 +61,14 @@ export function DailyChallengeGrammarQuestion({
   }
   const instruction = language === 'th' && item.prompt_th ? item.prompt_th : item.prompt;
   const questionImageUrl = item.content.image_url ? lessonImageUrl(item.content.image_url) : null;
+  const audioOnly = type === 'fill_blank' && Boolean(item.content.audio_key) && !stem.trim() && !questionImageUrl;
+  const minBlankLength = Math.max(1, item.content.blanks?.[0]?.min_len ?? 5);
+  // Use the lesson renderer's blank-width estimate and focused input dimensions.
+  const audioBlankWidth = Math.round(Math.max(14.5 * 4.2, Math.min(220, (minBlankLength + 1) * 14.5 * 0.56 + 24)));
+  const audioRow = item.content.audio_key ? <LessonSnippetAudioButton size={44} hitSlop={8}
+    accessibilityLabel={language === 'th' ? audioPlaying ? 'หยุดเสียงแบบฝึกหัด' : 'เล่นเสียงแบบฝึกหัด' : audioPlaying ? 'Pause practice audio' : 'Play practice audio'}
+    isPlaying={audioPlaying} onPress={onAudio} /> : null;
+
 
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
@@ -75,12 +83,20 @@ export function DailyChallengeGrammarQuestion({
         <View style={styles.sectionLabel}><PracticeSectionLabel icon="◎" label={language === 'th' && item.display_type_th ? item.display_type_th : item.display_type} language={language} /></View>
         <Image source={pailin} style={styles.pailin} resizeMode="contain" />
       </View>
-      {type === 'fill_blank' ? (
+      {audioOnly ? (
+        <PracticeSurface style={[styles.questionSurface, styles.lessonFillBlankSurface]}>
+          <View style={styles.lessonFillBlankContent}>
+            {audioRow}
+            <View style={[styles.lessonBlankShell, { width: audioBlankWidth }]}>
+              <ScriptAwareTextInput accessibilityLabel={language === 'th' ? 'พิมพ์คำตอบ' : 'Type answer'} value={selected} onChangeText={onChange}
+                editable={!disabled} autoCapitalize="none" autoCorrect={false} numberOfLines={1} style={styles.lessonBlankInput} />
+            </View>
+          </View>
+        </PracticeSurface>
+      ) : type === 'fill_blank' ? (
         <PracticeSurface style={styles.questionSurface}>
           {questionImageUrl ? <Image source={{ uri: questionImageUrl }} style={styles.questionImage} resizeMode="contain" /> : null}
-          {item.content.audio_key ? <Pressable accessibilityRole="button" accessibilityLabel={language === 'th' ? 'ฟังเสียง' : audioPlaying ? 'Pause question audio' : 'Play question audio'} onPress={onAudio} style={styles.audioButton}>
-            <MaterialIcons name={audioPlaying ? 'pause' : 'volume-up'} size={30} color="#286BEA" />
-          </Pressable> : null}
+          {audioRow}
           <View style={styles.blankRow}>
             {blankParts.map((part, index) => /^_{2,}$/.test(part) ? (
               <ScriptAwareTextInput key={index} accessibilityLabel={language === 'th' ? 'พิมพ์คำตอบ' : 'Type answer'} value={selected} onChangeText={onChange} editable={!disabled} autoCapitalize="none" autoCorrect={false} style={styles.blankInput} />
@@ -187,7 +203,10 @@ const styles = StyleSheet.create({
   questionImage: { width: '100%', height: 140 },
   stem: { ...practicePresentation.prompt, fontSize: 20, lineHeight: 29 },
   translation: { ...practicePresentation.translation, marginTop: 6 },
-  audioButton: { alignSelf: 'center', padding: 12, marginBottom: 10, borderRadius: 28, backgroundColor: '#FFF' },
+  lessonFillBlankSurface: { backgroundColor: practiceColors.question, justifyContent: 'flex-start' },
+  lessonFillBlankContent: { flexDirection: 'row', alignItems: 'center', paddingLeft: 4, paddingRight: theme.spacing.sm, gap: 12 },
+  lessonBlankShell: { height: 40, minHeight: 40, maxWidth: '100%', flexShrink: 1, borderWidth: 1.1, borderColor: '#000000', borderRadius: 12, paddingHorizontal: theme.spacing.sm, backgroundColor: theme.colors.surface, justifyContent: 'center' },
+  lessonBlankInput: { width: '100%', minWidth: 0, flex: 1, minHeight: 0, fontFamily: theme.typography.fontFaces.en.regular, fontSize: 18, color: theme.colors.text, paddingHorizontal: 0, paddingVertical: 0, borderWidth: 0, backgroundColor: 'transparent', textAlignVertical: 'center' },
   blankRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5 },
   blankInput: { width: 115, height: 42, borderWidth: 1.5, borderColor: theme.colors.text, borderRadius: 10, backgroundColor: '#FFF', paddingHorizontal: 10, fontSize: 17 },
   options: { gap: 10, marginTop: 16 },

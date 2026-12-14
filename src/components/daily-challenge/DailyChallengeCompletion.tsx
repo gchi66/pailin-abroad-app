@@ -1,4 +1,3 @@
-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Image } from 'expo-image';
 import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -9,9 +8,9 @@ import midPailin from '@/assets/images/daily-challenge/challenge-mid-pailin.webp
 import midBurst from '@/assets/images/daily-challenge/challenge-mid-score.png';
 import perfectBurst from '@/assets/images/daily-challenge/challenge-perfect-score.png';
 import lightning from '@/assets/images/daily-challenge/challenge-streak-lightning.png';
-import shine from '@/assets/images/daily-challenge/streak-shine.png';
 import perfectPailin from '@/assets/images/speaking-coach/pailin-lesson-finished.webp';
-import { checkInDailyStreak, fetchDailyStreak } from '@/src/api/user';
+import { checkInDailyStreak, fetchDailyStreak, type DailyStreakResponse } from '@/src/api/user';
+import { StreakWeekRow } from '@/src/components/StreakWeekRow';
 import { AppText } from '@/src/components/ui/AppText';
 import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
 import { loadPaidResumeLesson } from '@/src/lib/pathway-resume';
@@ -19,14 +18,13 @@ import { theme } from '@/src/theme/theme';
 import type { LessonListItem } from '@/src/types/lesson';
 
 type Tone = 'low' | 'mid' | 'perfect';
-const DAYS_EN = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-const DAYS_TH = ['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'];
 
 export function DailyChallengeCompletion({ score, language, preview, onContinueLearning, onPathway }: {
   score: number; language: 'en' | 'th'; preview: boolean;
   onContinueLearning: (target: { lesson: LessonListItem; started: boolean } | null) => void; onPathway: () => void;
 }) {
   const { width } = useWindowDimensions();
+  const [streakStats, setStreakStats] = useState<DailyStreakResponse | null>(null);
   const [streakCount, setStreakCount] = useState<number | null>(null);
   const [streakError, setStreakError] = useState(false);
   const [streakRetry, setStreakRetry] = useState(0);
@@ -38,14 +36,13 @@ export function DailyChallengeCompletion({ score, language, preview, onContinueL
   const fill = tone === 'perfect' ? '#B9E671' : tone === 'mid' ? '#FFCF44' : '#EAC9F5';
   const headline = tone === 'perfect' ? 'Amazing!' : tone === 'mid' ? 'Nice work!' : 'Keep going!';
   const headlineTh = tone === 'perfect' ? 'เยี่ยมมาก!' : tone === 'mid' ? 'ทำได้ดี!' : 'สู้ต่อไป!';
-  const todayIndex = (new Date().getDay() + 6) % 7;
-  const completedDays = Math.min(todayIndex + 1, streakCount ?? 0);
   const heroWidth = Math.min(width - 44, 480);
 
   useEffect(() => {
     let active = true;
     (preview ? fetchDailyStreak() : checkInDailyStreak()).then((result) => {
       if (active) {
+        setStreakStats(result);
         setStreakCount(preview ? result.streak_if_completed_today ?? (result.checked_in_today ? result.daily_streak : 1) : result.daily_streak);
         setStreakError(false);
       }
@@ -92,19 +89,7 @@ export function DailyChallengeCompletion({ score, language, preview, onContinueL
         <View style={styles.streakHeading}><AppText language={language} variant="title" style={styles.streakTitle}>{streakError ? th ? 'กำลังอัปเดตสตรีค' : 'Streak update pending' : `${streakCount === null ? '—' : streakCount}${th ? ' วันสตรีค!' : '-day streak!'}`}</AppText><Image source={lightning} contentFit="contain" style={styles.lightning} /></View>
         <AppText language={language} variant="body" style={styles.streakSubtitle}>{streakError ? th ? 'แตะเพื่อลองอีกครั้ง' : 'Tap to try again.' : th ? 'เจอกันพรุ่งนี้!' : 'See you tomorrow!'}</AppText>
         {streakError ? <Pressable accessibilityRole="button" onPress={() => { setStreakError(false); setStreakRetry((value) => value + 1); }} style={styles.retryButton}><AppText language={language} variant="caption" style={styles.retryLabel}>{th ? 'ลองอีกครั้ง' : 'RETRY STREAK UPDATE'}</AppText></Pressable> : null}
-        <View style={styles.daysRow}>{DAYS_EN.map((day, index) => {
-          const done = index <= todayIndex && index > todayIndex - completedDays;
-          const current = index === todayIndex;
-          return <View key={index} style={styles.dayColumn}>
-            <AppText language={language} variant="caption" style={styles.dayLabel}>{th ? DAYS_TH[index] : day}</AppText>
-            <View style={styles.dayCircleWrap}>
-              {current ? <Image source={shine} contentFit="contain" style={styles.shine} /> : null}
-              <View style={[styles.dayCircle, done && styles.dayDone, done && tone === 'perfect' && !current && styles.dayPerfect, current && styles.dayCurrent]}>
-                {done ? <MaterialIcons name="check" size={25} color={theme.colors.text} /> : null}
-              </View>
-            </View>
-          </View>;
-        })}</View>
+        <StreakWeekRow language={language} streak={streakStats} challengeCompleted />
       </View>
       <View style={styles.footer}>
         <Pressable accessibilityRole="button" disabled={nextLesson === undefined} onPress={() => onContinueLearning(nextLesson ?? null)} style={styles.primaryButton}><AppText language={language} variant="caption" style={styles.primaryLabel}>{primaryCopy}</AppText></Pressable>
@@ -134,15 +119,6 @@ const styles = StyleSheet.create({
   streakSubtitle: { textAlign: 'center', fontSize: 13, lineHeight: 20, marginTop: 2 },
   retryButton: { alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 4 },
   retryLabel: { color: '#357DAB', fontSize: 11, textDecorationLine: 'underline' },
-  daysRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 },
-  dayColumn: { flex: 1, alignItems: 'center' },
-  dayLabel: { color: '#777', fontSize: 12, lineHeight: 18 },
-  dayCircleWrap: { width: 44, height: 48, alignItems: 'center', justifyContent: 'center', marginTop: 6 },
-  dayCircle: { width: 39, height: 39, borderRadius: 20, borderWidth: 1, borderColor: '#D2D2D2', borderStyle: 'dashed', backgroundColor: '#FFF', alignItems: 'center', justifyContent: 'center' },
-  dayDone: { backgroundColor: '#B9E671', borderWidth: 1.5, borderColor: theme.colors.text, borderStyle: 'solid' },
-  dayPerfect: { borderColor: '#B9E671' },
-  dayCurrent: { borderColor: theme.colors.text },
-  shine: { position: 'absolute', width: 72, height: 72, zIndex: 1 },
   footer: { marginTop: 'auto', paddingTop: 46, gap: 8 },
   primaryButton: { minHeight: 48, borderWidth: 1.5, borderColor: theme.colors.text, borderRadius: 25, backgroundColor: '#3CBFF2', alignItems: 'center', justifyContent: 'center' },
   primaryLabel: { color: theme.colors.text, fontSize: 13, lineHeight: 19, fontWeight: '700' },

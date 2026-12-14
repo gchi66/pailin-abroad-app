@@ -1,6 +1,8 @@
 import React from 'react';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { Image, StyleProp, StyleSheet, ViewStyle } from 'react-native';
+import { Image, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import { AppText } from '@/src/components/ui/AppText';
+import { theme } from '@/src/theme/theme';
 import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
 
 const playIcon = require('../../../assets/images/speaking-coach/play-blue.png');
@@ -79,7 +81,17 @@ export function LessonSnippetAudioButton({
   );
 }
 
+/** Audio row shared by lesson practice and Daily Challenge questions. */
+export function LessonPracticeAudioRow({ language, ...buttonProps }: LessonSnippetAudioButtonProps & { language: 'en' | 'th' }) {
+  return <View style={styles.practiceAudioRow}>
+    <LessonSnippetAudioButton {...buttonProps} />
+    <AppText language={language} variant="caption" style={styles.practiceAudioLabel}>{language === 'th' ? 'ฟังเสียง' : 'Listen'}</AppText>
+  </View>;
+}
+
 const styles = StyleSheet.create({
+  practiceAudioRow: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs, marginBottom: 2 },
+  practiceAudioLabel: { color: theme.colors.mutedText, fontWeight: theme.typography.weights.medium },
   button: {
     width: 28,
     height: 28,

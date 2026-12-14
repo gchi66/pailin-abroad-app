@@ -2,10 +2,15 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useState } from 'react';
-import { Alert, Image, Modal, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Alert, Image, Modal, ScrollView, StyleSheet, View, type ImageSourcePropType } from 'react-native';
 
 import pailinThumbsUp from '@/assets/images/characters/pailin_thumbs_up_head.webp';
 import lightning from '@/assets/images/daily-challenge/challenge-streak-lightning.png';
+import placementLevel1 from '@/assets/images/placement-test/placement-test-level-1.webp';
+import placementLevel2 from '@/assets/images/placement-test/placement-test-level-2.webp';
+import placementLevel5 from '@/assets/images/placement-test/placement-test-level-5.webp';
+import placementLevel6 from '@/assets/images/placement-test/placement-test-level-6.webp';
+import placementLevel9 from '@/assets/images/placement-test/placement-test-level-9.webp';
 import { AppText } from '@/src/components/ui/AppText';
 import { Button } from '@/src/components/ui/Button';
 import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
@@ -15,14 +20,23 @@ import { clearPendingDailyChallengeReturn, savePendingDailyChallengeReturn } fro
 import { placementColors } from '@/src/theme/placement';
 import { theme } from '@/src/theme/theme';
 
-export function PlacementDailyChallengeResult({ level, onBeforeStart }: { level: number; onBeforeStart?: () => Promise<void> }) {
+const PLACEMENT_RESULT_BANNERS: Partial<Record<number, ImageSourcePropType>> = {
+  1: placementLevel1,
+  2: placementLevel2,
+  5: placementLevel5,
+  6: placementLevel6,
+  9: placementLevel9,
+};
+
+export function PlacementDailyChallengeResult({ level, onBeforeStart, preview = false }: { level: number; onBeforeStart?: () => Promise<void>; preview?: boolean }) {
   const router = useRouter();
   const { uiLanguage } = useUiLanguage();
   const { hasAccount, continueAsGuest } = useAppSession();
   const th = uiLanguage === 'th';
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
-  const bannerHeight = Math.min(width * 0.72, 340);
+  const bannerImage = PLACEMENT_RESULT_BANNERS[level];
+  const bannerAsset = bannerImage ? Image.resolveAssetSource(bannerImage) : null;
+  const bannerAspectRatio = bannerAsset?.width && bannerAsset?.height ? bannerAsset.width / bannerAsset.height : 1 / 0.72;
   const [showSignup, setShowSignup] = useState(false);
   const [busy, setBusy] = useState(false);
   const stage = level <= 4 ? (th ? 'ระดับเริ่มต้น' : 'BEGINNER')
@@ -33,6 +47,7 @@ export function PlacementDailyChallengeResult({ level, onBeforeStart }: { level:
     if (busy) return;
     setBusy(true);
     try {
+      if (preview) { router.push('/daily-challenge-play-preview'); return; }
       await onBeforeStart?.();
       if (hasAccount) router.replace('/daily-challenge');
       else setShowSignup(true);
@@ -43,6 +58,7 @@ export function PlacementDailyChallengeResult({ level, onBeforeStart }: { level:
 
   const closeToPathway = async () => {
     if (busy) return;
+    if (preview) { router.replace('/(tabs)/account/profile'); return; }
     setBusy(true);
     try {
       await onBeforeStart?.();
@@ -80,10 +96,12 @@ export function PlacementDailyChallengeResult({ level, onBeforeStart }: { level:
 
   return <View style={[s.screen, { paddingTop: insets.top }]}>
     <ScrollView bounces={false} showsVerticalScrollIndicator={false} contentContainerStyle={s.scrollContent}>
-      {/* The banner extends behind the panel's rounded corners. Replace this view with the banner image when available. */}
+      {/* The image fills the banner, including the area behind the panel's rounded corners. */}
       <View testID="placement-result-banner" accessible accessibilityRole="image"
-        accessibilityLabel={th ? 'ภาพประกอบบทเรียน' : 'Lesson illustration'} style={[s.banner, { height: bannerHeight }]} />
-      <Pressable accessibilityRole="button" accessibilityLabel={th ? 'ปิดและไปยังเส้นทางของฉัน' : 'Close and go to My Pathway'}
+        accessibilityLabel={th ? `ภาพประกอบระดับ ${level}` : `Level ${level} illustration`} style={[s.banner, { aspectRatio: bannerAspectRatio }]}>
+        {bannerImage ? <Image source={bannerImage} resizeMode="contain" style={s.bannerImage} accessible={false} /> : null}
+      </View>
+      <Pressable accessibilityRole="button" accessibilityLabel={preview ? (th ? 'ปิดตัวอย่าง' : 'Close preview') : th ? 'ปิดและไปยังเส้นทางของฉัน' : 'Close and go to My Pathway'}
         hitSlop={8} disabled={busy} onPress={() => void closeToPathway()} style={s.bannerClose}>
         <MaterialIcons name="close" size={25} color={theme.colors.text} />
       </Pressable>
@@ -138,7 +156,8 @@ export function PlacementDailyChallengeResult({ level, onBeforeStart }: { level:
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#FFFFFF' },
   scrollContent: { flexGrow: 1, backgroundColor: '#B79BE5' },
-  banner: { width: '100%', flexShrink: 0, backgroundColor: '#B79BE5' },
+  banner: { width: '100%', flexShrink: 0, overflow: 'hidden', backgroundColor: '#B79BE5' },
+  bannerImage: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
   bannerClose: { position: 'absolute', top: 12, right: 16, zIndex: 2, width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   // Keep this panel above the banner with a full corner-radius overlap.
   // A white wrapper or a clipped banner at this seam would hide the image behind the curves.
@@ -146,10 +165,10 @@ const s = StyleSheet.create({
   content: { width: '100%', maxWidth: 560, alignSelf: 'center', alignItems: 'center', paddingHorizontal: 20 },
   startingPoint: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, backgroundColor: '#E3FFB3', borderRadius: 20, paddingHorizontal: 18, paddingVertical: 7 },
   eyebrow: { color: theme.colors.text, fontSize: 10, lineHeight: 14, letterSpacing: 0.8, fontWeight: '600', textAlign: 'center' },
-  level: { marginTop: 16, fontSize: 40, lineHeight: 48, color: theme.colors.text, fontWeight: '800', textAlign: 'center' },
-  stage: { marginTop: 4, fontSize: 13, lineHeight: 19, letterSpacing: 1, color: placementColors.blue, fontWeight: '600', textAlign: 'center' },
-  primer: { marginTop: 16, fontSize: 13, lineHeight: 20, textAlign: 'center' },
-  divider: { width: '100%', height: 1, backgroundColor: '#E4E4E4', marginTop: 20, marginBottom: 28 },
+  level: { marginTop: 12, fontSize: 40, lineHeight: 48, color: theme.colors.text, fontWeight: '800', textAlign: 'center' },
+  stage: { marginTop: 2, fontSize: 13, lineHeight: 19, letterSpacing: 1, color: placementColors.blue, fontWeight: '600', textAlign: 'center' },
+  primer: { marginTop: 10, fontSize: 13, lineHeight: 20, textAlign: 'center' },
+  divider: { width: '100%', height: 1, backgroundColor: '#E4E4E4', marginTop: 16, marginBottom: 24 },
   task: { width: '100%', backgroundColor: '#E8FAFF', borderWidth: 1, borderColor: '#626262', borderRadius: 10, paddingHorizontal: 18, paddingVertical: 18 },
   taskEyebrow: { color: '#286BEA', fontSize: 11, lineHeight: 16, fontWeight: '700', letterSpacing: 0.6 },
   taskTitleRow: { marginTop: 8, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 3 },

@@ -9,6 +9,7 @@ import challengeHeader from '@/assets/images/daily-challenge/challenge-header.we
 import streakLightning from '@/assets/images/daily-challenge/challenge-streak-lightning.png';
 import { fetchDailyChallengeStatus, type DailyChallengeStatus } from '@/src/api/daily-challenge';
 import { fetchDailyStreak, fetchUserLearningLevelState, type DailyStreakResponse } from '@/src/api/user';
+import { StreakWeekRow } from '@/src/components/StreakWeekRow';
 import { AppText } from '@/src/components/ui/AppText';
 import { Button } from '@/src/components/ui/Button';
 import { LanguageToggle } from '@/src/components/ui/LanguageToggle';
@@ -19,9 +20,6 @@ import { useUiLanguage } from '@/src/context/ui-language-context';
 import { theme } from '@/src/theme/theme';
 
 const BLUE = '#3CBFF2';
-const DAY_LABELS_EN = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-const DAY_LABELS_TH = ['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'];
-
 export function DailyChallengeOpeningPreviewScreen({ preview = true }: { preview?: boolean }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -33,10 +31,6 @@ export function DailyChallengeOpeningPreviewScreen({ preview = true }: { preview
   const [challenge, setChallenge] = useState<DailyChallengeStatus | null>(null);
   const [statusLoading, setStatusLoading] = useState(!preview);
   const [currentLevel, setCurrentLevel] = useState<number | null>(null);
-  const today = stats?.opened_on ?? new Date().toISOString().slice(0, 10);
-  const todayDate = new Date(`${today}T12:00:00Z`);
-  const todayIndex = (todayDate.getUTCDay() + 6) % 7;
-  const checkedDates = new Set(stats?.week_completed_dates ?? (stats?.checked_in_today ? [today] : []));
   const streakCount = stats?.checked_in_today ? stats.daily_streak : Math.max(0, (stats?.streak_if_completed_today ?? 1) - 1);
   const stage = currentLevel === null ? null : currentLevel <= 4 ? 'Beginner' : currentLevel <= 8 ? 'Intermediate' : currentLevel <= 12 ? 'Advanced' : 'Expert';
   const stageTh = stage === 'Beginner' ? 'ระดับเริ่มต้น' : stage === 'Intermediate' ? 'ระดับกลาง' : stage === 'Advanced' ? 'ระดับสูง' : stage === 'Expert' ? 'ระดับเชี่ยวชาญ' : null;
@@ -96,28 +90,7 @@ export function DailyChallengeOpeningPreviewScreen({ preview = true }: { preview
                 ? (isThai ? 'นับการเรียนของวันนี้แล้ว! มาลองทำชาเลนจ์กัน' : 'Today’s learning has been counted! Try the challenge too.')
                 : (isThai ? 'ทำชาเลนจ์วันนี้ให้เสร็จ เพื่อรักษาสตรีคของคุณ!' : 'Complete today’s challenge to keep it going!')}
             </AppText>
-            <View style={styles.daysRow}>
-              {DAY_LABELS_EN.map((day, index) => {
-                const date = new Date(todayDate);
-                date.setUTCDate(todayDate.getUTCDate() + index - todayIndex);
-                const dateKey = date.toISOString().slice(0, 10);
-                const done = checkedDates.has(dateKey);
-                const missed = dateKey < today && !done;
-                const current = index === todayIndex;
-                return (
-                  <View key={index} style={styles.dayColumn}>
-                    <AppText language={uiLanguage} variant="caption" style={[styles.dayLabel, current && styles.dayLabelToday,
-                      current && { fontFamily: isThai ? theme.typography.fontFaces.th.bold : theme.typography.fontFaces.en.extraBold }]}>{isThai ? DAY_LABELS_TH[index] : day}</AppText>
-                    <View style={[styles.dayCircle, done && styles.doneCircle,
-                      current && (!done || challenge?.status !== 'completed') && styles.todayCircle,
-                      missed && styles.missedCircle, !missed && !done && !current && styles.futureCircle]}>
-                      {done ? <MaterialIcons name="check" size={25} color={theme.colors.text} /> : null}
-                      {missed ? <MaterialIcons name="close" size={20} color="#999999" /> : null}
-                    </View>
-                  </View>
-                );
-              })}
-            </View>
+            <StreakWeekRow language={uiLanguage} streak={stats} challengeCompleted={challenge?.status === 'completed'} />
           </View>
 
           <View style={styles.footer}>
@@ -150,15 +123,6 @@ const styles = StyleSheet.create({
   streakTitle: { fontSize: 27, lineHeight: 35, fontWeight: '700' },
   lightning: { width: 36, height: 36 },
   streakDescription: { textAlign: 'center', fontSize: 14, lineHeight: 22, marginTop: 2 },
-  daysRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 },
-  dayColumn: { alignItems: 'center', gap: 8 },
-  dayLabel: { fontSize: 13, lineHeight: 18, color: '#666666' },
-  dayLabelToday: { color: theme.colors.text },
-  dayCircle: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
-  doneCircle: { backgroundColor: '#B9E671' },
-  todayCircle: { borderWidth: 1.5, borderColor: '#99C64F', backgroundColor: '#FFFFFF' },
-  missedCircle: { backgroundColor: '#FFFFFF' },
-  futureCircle: { backgroundColor: '#FFFFFF', borderWidth: 1, borderStyle: 'dashed', borderColor: '#C9C9C9' },
   footer: { marginTop: 'auto', paddingTop: 30, gap: 22 },
   metaRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5 },
   metaText: { color: '#666', fontSize: 14, lineHeight: 20 },
