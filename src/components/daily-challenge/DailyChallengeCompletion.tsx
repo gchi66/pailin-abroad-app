@@ -19,16 +19,20 @@ import type { LessonListItem } from '@/src/types/lesson';
 
 type Tone = 'low' | 'mid' | 'perfect';
 
-export function DailyChallengeCompletion({ score, language, preview, onContinueLearning, onPathway }: {
+export function DailyChallengeCompletion({ score, language, preview, previewStreak, onContinueLearning, onPathway }: {
   score: number; language: 'en' | 'th'; preview: boolean;
+  previewStreak?: DailyStreakResponse;
   onContinueLearning: (target: { lesson: LessonListItem; started: boolean } | null) => void; onPathway: () => void;
 }) {
   const { width } = useWindowDimensions();
-  const [streakStats, setStreakStats] = useState<DailyStreakResponse | null>(null);
-  const [streakCount, setStreakCount] = useState<number | null>(null);
-  const [streakError, setStreakError] = useState(false);
+  const [loadedStreakStats, setStreakStats] = useState<DailyStreakResponse | null>(null);
+  const [loadedStreakCount, setStreakCount] = useState<number | null>(null);
+  const [loadedStreakError, setStreakError] = useState(false);
   const [streakRetry, setStreakRetry] = useState(0);
   const [nextLesson, setNextLesson] = useState<Awaited<ReturnType<typeof loadPaidResumeLesson>> | undefined>(undefined);
+  const streakStats = preview && previewStreak ? previewStreak : loadedStreakStats;
+  const streakCount = preview && previewStreak ? previewStreak.daily_streak : loadedStreakCount;
+  const streakError = preview && previewStreak ? false : loadedStreakError;
   const th = language === 'th';
   const tone: Tone = score === 5 ? 'perfect' : score >= 3 ? 'mid' : 'low';
   const art = tone === 'perfect' ? perfectPailin : tone === 'mid' ? midPailin : keepGoingPailin;
@@ -39,6 +43,7 @@ export function DailyChallengeCompletion({ score, language, preview, onContinueL
   const heroWidth = Math.min(width - 44, 480);
 
   useEffect(() => {
+    if (preview && previewStreak) return;
     let active = true;
     (preview ? fetchDailyStreak() : checkInDailyStreak()).then((result) => {
       if (active) {
@@ -48,7 +53,7 @@ export function DailyChallengeCompletion({ score, language, preview, onContinueL
       }
     }).catch(() => { if (active) setStreakError(true); });
     return () => { active = false; };
-  }, [preview, streakRetry]);
+  }, [preview, previewStreak, streakRetry]);
 
   useEffect(() => {
     let active = true;
@@ -100,7 +105,7 @@ export function DailyChallengeCompletion({ score, language, preview, onContinueL
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, marginHorizontal: -22 },
+  root: { flex: 1, marginHorizontal: -22, borderWidth: 1, borderColor: '#1E1E1E', borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#FFFFFF', overflow: 'hidden' },
   scroll: { flex: 1 },
   content: { flexGrow: 1, paddingHorizontal: 22, paddingBottom: 14 },
   hero: { height: 350, alignSelf: 'center', position: 'relative', marginTop: 10 },

@@ -1,7 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
 import { useRouter } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Image, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Line } from 'react-native-svg';
@@ -9,9 +9,11 @@ import Svg, { Line } from 'react-native-svg';
 import pailinQuestion from '@/assets/images/daily-challenge/challenge-question-pailin.webp';
 import lightning from '@/assets/images/daily-challenge/challenge-streak-lightning.png';
 import { prefetchResolvedLesson } from '@/src/api/lessons';
-import { answerDailyChallengeGrammarItem, answerDailyChallengeItem, evaluateDailyChallengeSpeakingItem, fetchDailyChallengeAudioUrl, replaceDailyChallengeSpeakingItem, startDailyChallenge, type DailyChallengeItem, type DailyChallengeSession } from '@/src/api/daily-challenge';
+import { answerDailyChallengeGrammarItem, answerDailyChallengeItem, evaluateDailyChallengeSpeakingItem, fetchDailyChallengeAudioUrl, replaceDailyChallengeSpeakingItem, startDailyChallenge, fetchDailyChallengePreviewSpeakingQuestion, evaluateDailyChallengePreviewSpeakingItem, type DailyChallengeSpeakingRetry, type DailyChallengeItem, type DailyChallengeSession } from '@/src/api/daily-challenge';
 import { DailyChallengeGrammarQuestion, type GrammarAnswer } from '@/src/components/daily-challenge/DailyChallengeGrammarQuestion';
 import { DAILY_SPEAKING_FILE, DailyChallengeSpeakingQuestion } from '@/src/components/daily-challenge/DailyChallengeSpeakingQuestion';
+import { SpeakingCoachLoader } from '@/src/components/speaking/SpeakingCoachLoader';
+import type { SpeakingEvaluation } from '@/src/types/speaking-coach';
 import { DailyChallengeCompletion } from '@/src/components/daily-challenge/DailyChallengeCompletion';
 import { PracticeAnswerFooter } from '@/src/components/practice/PracticeExerciseUI';
 import { AppText } from '@/src/components/ui/AppText';
@@ -21,7 +23,8 @@ import { ResponsivePageShell } from '@/src/components/ui/ResponsivePageShell';
 import { useAnswerFeedbackSound } from '@/src/hooks/use-answer-feedback-sound';
 import { useUiLanguage } from '@/src/context/ui-language-context';
 import { posthog } from '@/src/config/posthog';
-import { DAILY_CHALLENGE_AUDIO_PREVIEW, DAILY_CHALLENGE_AUDIO_PREVIEW_ANSWER, fetchDailyChallengePreviewAudioUrl } from '@/src/lib/daily-challenge-audio-preview';
+import { DAILY_CHALLENGE_AUDIO_PREVIEW, fetchDailyChallengePreviewAudioUrl } from '@/src/lib/daily-challenge-audio-preview';
+import { PREVIEW_WORDS, previewItem, previewSession, previewAnswerSession, previewGrammarAnswer, previewVocabulary, previewSpeaking, previewCompletedStreak, previewJudgment } from '@/src/lib/daily-challenge-preview';
 import { waitForAudioLoaded } from '@/src/lib/audio-playback';
 import { activatePlaybackAudioSession } from '@/src/lib/audio-session';
 import { setLessonLibrarySelection } from '@/src/lib/lesson-library-selection';
@@ -30,60 +33,17 @@ import { theme } from '@/src/theme/theme';
 const BLUE = '#3CBFF2';
 const GREEN = '#B9E671';
 const RED = '#FF9C9C';
-const PREVIEW_WORDS = [
-  { word: 'nervous', options: ['ตื่นเต้น', 'ประหม่า', 'เหนื่อย'], correct: 'B', lesson: '1.6', audio: '1.6_prepare_4' },
-  { word: 'excited', options: ['ตื่นเต้น', 'ประหม่า', 'เงียบ'], correct: 'A', lesson: '1.6', audio: '1.6_prepare_3' },
-  { word: 'tired', options: ['เร็ว', 'เหนื่อย', 'หนัก'], correct: 'B', lesson: '1.16', audio: '1.16_prepare_2' },
-  { word: 'travel', options: ['ทำอาหาร', 'เดินทาง', 'รอ'], correct: 'B', lesson: '4.3', audio: '4.3_prepare_4' },
-  { word: 'remember', options: ['ลืม', 'ถาม', 'จำได้'], correct: 'C', lesson: '10.9', audio: '10.9_prepare_1' },
-];
-
-function previewItem(position: number): DailyChallengeItem {
-  if (position === 5) return {
-    id: 'preview-5', position, type: 'speaking', practice_type: 'open',
-    prompt_en: 'What do you like to do on weekends?', prompt_th: 'คุณชอบทำอะไรในวันหยุดสุดสัปดาห์',
-    tip_en: 'Answer in a complete sentence.', tip_th: null,
-    examples: [{ en: 'I like to read books on weekends.', th: 'ฉันชอบอ่านหนังสือในวันหยุดสุดสัปดาห์' }],
-    prompt_audio_url: null,
-  };
-  if (position === 2) return {
-    id: 'preview-2', position, type: 'grammar', exercise_type: 'multiple_choice',
-    display_type: 'CHOOSE THE ANSWER', prompt: 'Choose the correct words to complete the sentence.',
-    content: { text: '_____ keys.', options: [
-      { label: 'A', text: 'This is' }, { label: 'B', text: 'These are' }, { label: 'C', text: 'These is' },
-    ] },
-  };
-  if (position === 3) return {
-    id: 'preview-3', position, type: 'grammar', exercise_type: 'sentence_transform',
-    display_type: 'CORRECT OR INCORRECT', prompt: 'Is this sentence correct or incorrect?',
-    content: { text: 'She is at home.' },
-    example: { text: 'He is ready.', example_is_correct: true },
-  };
-  if (position === 4) return {
-    id: 'preview-4', position, type: 'grammar', exercise_type: 'sentence_transform',
-    display_type: 'CORRECT OR INCORRECT', prompt: 'Is this sentence correct or incorrect?',
-    content: { text: 'They is late.' },
-    example: { text: 'She are happy.', example_answer: 'She is happy.', example_is_correct: false },
-  };
-  const word = PREVIEW_WORDS[position - 1];
-  return {
-    id: `preview-${position}`, position, type: 'vocab', word_en: word.word,
-    context_sentence_en: null, context_sentence_th: null,
-    options_th: word.options.map((text, index) => ({ label: 'ABC'[index], text })),
-    audio_lesson_external_id: word.lesson, audio_key: word.audio,
-  };
-}
-
-function previewSession(audioOnly = false): DailyChallengeSession {
-  return {
-    session_id: 'admin-preview', challenge_date: '', timezone: '', deadline_at: '',
-    level: 1, status: 'in_progress', completed_count: 0, total_count: 5,
-    current_item: audioOnly ? DAILY_CHALLENGE_AUDIO_PREVIEW : previewItem(1), last_answer: null, results: [],
-  };
-}
-
-export function DailyChallengeScreen({ preview = false, previewAudioOnly = false }: { preview?: boolean; previewAudioOnly?: boolean }) {
+export function DailyChallengeScreen({ preview = false, previewAudioOnly = false, previewInitialStreak = 7 }: { preview?: boolean; previewAudioOnly?: boolean; previewInitialStreak?: number }) {
   const router = useRouter();
+  const [previewToolsOpen, setPreviewToolsOpen] = useState(false);
+  const [previewCaptureBusy, setPreviewCaptureBusy] = useState(false);
+  const [previewNavigating, setPreviewNavigating] = useState(false);
+  const previewNavigation = useRef(false);
+  const [previewStreakCount, setPreviewStreakCount] = useState(previewInitialStreak);
+  const simulatedStreak = useMemo(() => preview ? previewCompletedStreak(previewStreakCount) : undefined, [preview, previewStreakCount]);
+  const [previewSpeakingOutcome, setPreviewSpeakingOutcome] = useState<'real' | 'pass' | 'retry' | 'incorrect' | 'unclear' | 'error'>('real');
+  const [previewRun, setPreviewRun] = useState(0);
+  const [previewSpeakingSource, setPreviewSpeakingSource] = useState<{ key: string; id: string } | null>(null);
   const insets = useSafeAreaInsets();
   const { uiLanguage } = useUiLanguage();
   const th = uiLanguage === 'th';
@@ -94,7 +54,9 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
   const [selected, setSelected] = useState<string | null>(null);
   const [grammarAnswer, setGrammarAnswer] = useState<GrammarAnswer>('');
   const [speakingError, setSpeakingError] = useState<string | null>(null);
+  const [evaluatingSpeaking, setEvaluatingSpeaking] = useState(false);
   const [speakingRetryKey, setSpeakingRetryKey] = useState(0);
+  const [speakingState, setSpeakingState] = useState<{ attempt: number; unclearCount: number; previous: Partial<SpeakingEvaluation> | null }>({ attempt: 1, unclearCount: 0, previous: null });
   const [previewScore, setPreviewScore] = useState<number | null>(null);
   const [needsRewrite, setNeedsRewrite] = useState(false);
   const [reviewExpanded, setReviewExpanded] = useState(false);
@@ -111,7 +73,7 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
   const capturedCompletionId = useRef<string | null>(null);
 
   useEffect(() => {
-    if (typeof answer?.is_correct === 'boolean' && !answer.requires_rewrite) void playAnswerFeedbackSound(answer.is_correct);
+    if (typeof answer?.is_correct === 'boolean' && !answer.requires_rewrite && answer.evaluation?.status !== 'unclear_audio') void playAnswerFeedbackSound(answer.is_correct);
   }, [answer, playAnswerFeedbackSound]);
 
   useEffect(() => {
@@ -141,6 +103,14 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
     startDailyChallenge().then((value) => {
       if (active) {
         setSession(value); setShownItem(value.current_item);
+        if (value.current_item?.type === 'speaking') {
+          const item = value.current_item;
+          setSpeakingState({ attempt: item.instructional_attempt_number ?? 1, unclearCount: item.unclear_audio_count ?? 0, previous: item.previous_evaluation ?? null });
+          const feedback = item.last_evaluation ?? item.previous_evaluation;
+          if (feedback) setAnswer({ item_id: item.id, is_correct: false, evaluation: feedback,
+            feedback_en: feedback.feedback_en, feedback_th: feedback.feedback_th,
+            requires_retry: true, retry_allowed: (item.unclear_audio_count ?? 0) < 5 });
+        }
         posthog.capture('daily_challenge_session_opened', {
           session_id: value.session_id,
           status: value.status,
@@ -173,12 +143,32 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
     );
   };
 
+  const pronunciationPreviewId = preview && shownItem?.type === 'speaking' && shownItem.practice_type === 'pronunciation' ? shownItem.id : null;
+  useEffect(() => {
+    if (!pronunciationPreviewId?.startsWith('preview-') || previewSpeakingOutcome === 'real') return;
+    let active = true;
+    const vocab = previewVocabulary(1);
+    if (vocab.type !== 'vocab') return;
+    void fetchDailyChallengePreviewAudioUrl(vocab).then(url => {
+      if (active) setShownItem(item => item?.type === 'speaking' && item.id === pronunciationPreviewId ? { ...item, prompt_audio_url: url } : item);
+    }).catch(cause => { if (active) setError(cause instanceof Error ? cause.message : 'Could not load the pronunciation prompt.'); });
+    return () => { active = false; };
+  }, [pronunciationPreviewId, previewRun, previewSpeakingOutcome]);
+
+  const realPreviewSpeakingType = preview && previewSpeakingOutcome === 'real' && shownItem?.type === 'speaking' ? shownItem.practice_type : null;
+  const realPreviewSpeakingKey = realPreviewSpeakingType ? `${realPreviewSpeakingType}:${previewRun}` : null;
+  const previewSpeakingReady = !realPreviewSpeakingKey || (previewSpeakingSource?.key === realPreviewSpeakingKey && previewSpeakingSource.id === shownItem?.id);
+  useEffect(() => {
+    if (!realPreviewSpeakingType || !realPreviewSpeakingKey || (previewSpeakingSource?.key === realPreviewSpeakingKey && previewSpeakingSource.id === shownItem?.id)) return;
+    let active = true;
+    void fetchDailyChallengePreviewSpeakingQuestion(realPreviewSpeakingType).then(item => {
+      if (active) { setPreviewSpeakingSource({ key: realPreviewSpeakingKey, id: item.id }); setShownItem(item); setSession(previous => previous ? { ...previous, current_item: item } : previous); setError(null); }
+    }).catch(cause => { if (active) setError(cause instanceof Error ? cause.message : 'Could not load speaking practice.'); });
+    return () => { active = false; };
+  }, [realPreviewSpeakingType, realPreviewSpeakingKey, previewSpeakingSource, shownItem?.id]);
+
   const handleAudio = async () => {
     if (!shownItem || (shownItem.type !== 'vocab' && shownItem.type !== 'grammar')) return;
-    if (preview && shownItem.id !== DAILY_CHALLENGE_AUDIO_PREVIEW.id) {
-      Alert.alert(th ? 'โหมดตัวอย่าง' : 'Preview mode', th ? 'เสียงจริงจะเล่นเมื่อเชื่อมต่อ Daily Challenge' : 'Audio plays in a live Daily Challenge.');
-      return;
-    }
     const itemId = shownItem.id;
     const requestId = ++audioRequestId.current;
     if (audioPlaying) {
@@ -203,7 +193,7 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
       player.current?.remove(); player.current = null;
       audioItemId.current = itemId;
       audioFinished.current = false;
-      const source = await (preview ? fetchDailyChallengePreviewAudioUrl() : fetchDailyChallengeAudioUrl(shownItem));
+      const source = await (preview ? fetchDailyChallengePreviewAudioUrl(shownItem) : fetchDailyChallengeAudioUrl(shownItem));
       if (audioRequestId.current !== requestId) return;
       await activatePlaybackAudioSession();
       if (audioRequestId.current !== requestId) return;
@@ -234,16 +224,9 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
     const choice = selected;
     if (preview && session) {
       const correctOption = PREVIEW_WORDS[shownItem.position - 1].correct;
-      const isCorrect = choice === correctOption;
-      const nextPosition = shownItem.position + 1;
-      const result: DailyChallengeSession = {
-        ...session,
-        completed_count: shownItem.position,
-        status: nextPosition > 5 ? 'completed' : 'in_progress',
-        current_item: nextPosition > 5 ? null : previewItem(nextPosition),
-        last_answer: { item_id: shownItem.id, selected_option: choice, is_correct: isCorrect, correct_option: correctOption },
-        results: [...(session.results ?? []), { position: shownItem.position, is_correct: isCorrect }],
-      };
+      const result = previewAnswerSession(session, shownItem, {
+        item_id: shownItem.id, selected_option: choice, is_correct: choice === correctOption, correct_option: correctOption,
+      });
       setNextSession(result);
       setAnswer(result.last_answer);
       return;
@@ -266,26 +249,9 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
     setBusy(true);
     try {
       if (preview && session) {
-        if (shownItem.position === 4 && typeof grammarAnswer === 'object' && !grammarAnswer.marked_as_correct && !needsRewrite) {
-          setNeedsRewrite(true);
-          return;
-        }
-        const isAudioOnlyPreview = shownItem.id === DAILY_CHALLENGE_AUDIO_PREVIEW.id;
-        const isCorrect = isAudioOnlyPreview ? typeof grammarAnswer === 'string' && grammarAnswer.trim() === DAILY_CHALLENGE_AUDIO_PREVIEW_ANSWER : shownItem.position === 2
-          ? grammarAnswer === 'B'
-          : shownItem.position === 3
-            ? typeof grammarAnswer === 'object' && grammarAnswer.marked_as_correct
-            : typeof grammarAnswer === 'object' && !grammarAnswer.marked_as_correct
-              && grammarAnswer.rewrite.trim().toLowerCase().replace(/[.!?]$/, '') === 'they are late';
-        const reviewAnswer = isAudioOnlyPreview ? DAILY_CHALLENGE_AUDIO_PREVIEW_ANSWER : shownItem.position === 2 ? 'These are' : shownItem.position === 3 ? 'The sentence is correct.' : 'They are late.';
-        const nextPosition = shownItem.position + 1;
-        const result: DailyChallengeSession = {
-          ...session, completed_count: shownItem.position,
-          status: nextPosition > 5 ? 'completed' : 'in_progress',
-          current_item: nextPosition > 5 ? null : previewItem(nextPosition),
-          last_answer: { item_id: shownItem.id, is_correct: isCorrect, review_answer: reviewAnswer },
-          results: [...(session.results ?? []), { position: shownItem.position, is_correct: isCorrect }],
-        };
+        const grading = previewGrammarAnswer(shownItem, grammarAnswer);
+        if (grading.requires_rewrite) { setNeedsRewrite(true); return; }
+        const result = previewAnswerSession(session, shownItem, grading);
         setNextSession(result); setAnswer(result.last_answer);
       } else {
         const result = await answerDailyChallengeGrammarItem(shownItem.id, grammarAnswer);
@@ -314,59 +280,87 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
     setGrammarAnswer('');
     setSpeakingError(null);
     setSpeakingRetryKey(0);
+    setSpeakingState({ attempt: 1, unclearCount: 0, previous: null });
     setNeedsRewrite(false);
     setReviewExpanded(false);
     setAnswer(null);
   };
 
-  const showFeedbackPreview = () => {
-    if (!preview) return;
+  const resetPreview = async (item: DailyChallengeItem | null = previewItem(1)) => {
+    if (!preview || busy || previewCaptureBusy || previewNavigation.current) return;
+    previewNavigation.current = true;
+    setPreviewNavigating(true);
+    try {
+      audioRequestId.current += 1;
+      player.current?.pause();
+      audioSubscription.current?.remove(); audioSubscription.current = null;
+      player.current?.remove(); player.current = null;
+      audioItemId.current = null; audioFinished.current = false;
+      await playAnswerFeedbackSound.stop();
+      const value = previewSession();
+      setSession(item ? { ...value, current_item: item } : { ...value, status: 'completed', current_item: null, completed_count: 5,
+        results: Array.from({ length: 5 }, (_, index) => ({ position: index + 1, is_correct: true })) });
+      setShownItem(item); setNextSession(null); setAnswer(null); setSelected(null); setGrammarAnswer('');
+      setSpeakingError(null); setSpeakingRetryKey(0); setSpeakingState({ attempt: 1, unclearCount: 0, previous: null }); setNeedsRewrite(false); setReviewExpanded(false);
+      setPreviewScore(item ? null : 5); setAudioPlaying(false); setError(null); setPreviewRun(value => value + 1);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not reset the preview. Please try again.');
+    } finally { previewNavigation.current = false; setPreviewNavigating(false); }
+  };
+
+  const showSpeakingRetry = (result: DailyChallengeSpeakingRetry) => {
+    setSpeakingState({ attempt: result.instructional_attempt_number ?? speakingState.attempt,
+      unclearCount: result.unclear_audio_count ?? speakingState.unclearCount,
+      previous: 'previous_evaluation' in result ? result.previous_evaluation ?? null : result.evaluation });
     setNextSession(null);
-    setShownItem(null);
-    setPreviewScore(5);
-    setSession((previous) => previous ? { ...previous, status: 'completed', completed_count: 5,
-      current_item: null, results: Array.from({ length: 5 }, (_, index) => ({ position: index + 1, is_correct: true })) } : previous);
+    setAnswer({ item_id: shownItem!.id, is_correct: false, evaluation: result.evaluation,
+      feedback_en: result.evaluation.feedback_en, feedback_th: result.evaluation.feedback_th,
+      requires_retry: true, retry_allowed: result.retry_allowed !== false });
   };
 
   const handleSpeakingSubmit = async (speakingUri: string | null) => {
-    if (!shownItem || shownItem.type !== 'speaking' || !speakingUri || busy || answer) return;
-    setBusy(true); setSpeakingError(null);
+    if (!shownItem || shownItem.type !== 'speaking' || !speakingUri || busy || answer || !previewSpeakingReady) return;
+    setBusy(true); setEvaluatingSpeaking(true); setSpeakingError(null);
     try {
       if (preview && session) {
-        const nextPosition = shownItem.position + 1;
-        const result: DailyChallengeSession = {
-          ...session, completed_count: shownItem.position,
-          status: nextPosition > 5 ? 'completed' : 'in_progress',
-          current_item: nextPosition > 5 ? null : previewItem(nextPosition),
-          last_answer: { item_id: shownItem.id, is_correct: true, feedback_en: 'Good job! Your answer was clear.', feedback_th: 'ทำได้ดีมาก', evaluation: { status: 'pass' } },
-          results: [...(session.results ?? []), { position: shownItem.position, is_correct: true }],
-        };
+        let evaluation: Partial<SpeakingEvaluation>;
+        let passed: boolean;
+        if (previewSpeakingOutcome === 'real') {
+          const result = await evaluateDailyChallengePreviewSpeakingItem(shownItem.id, speakingUri, DAILY_SPEAKING_FILE, speakingState.attempt, speakingState.unclearCount, speakingState.previous);
+          if ('retry_recording' in result) { showSpeakingRetry(result); return; }
+          evaluation = result.evaluation; passed = result.is_correct;
+        } else {
+          if (previewSpeakingOutcome === 'error') throw new Error(th ? 'จำลองข้อผิดพลาด ลองส่งคำตอบใหม่' : 'Simulated evaluation error. Please submit again.');
+          if (previewSpeakingOutcome === 'unclear' || (previewSpeakingOutcome === 'retry' && speakingState.attempt === 1)) {
+            const unclear = previewSpeakingOutcome === 'unclear';
+            const count = unclear ? speakingState.unclearCount + 1 : 0;
+            showSpeakingRetry({ retry_recording: true, instructional_attempt_number: unclear ? speakingState.attempt : 2,
+              unclear_audio_count: count, retry_allowed: count < 5,
+              evaluation: { status: unclear ? 'unclear_audio' : 'retry', feedback_en: unclear ? 'Simulated unclear audio. Please record again.' : 'Simulated result: try again.', feedback_th: unclear ? 'ผลจำลอง: กรุณาบันทึกเสียงใหม่' : 'ผลจำลอง: ลองอีกครั้ง' } });
+            return;
+          }
+          passed = previewSpeakingOutcome === 'pass';
+          evaluation = { status: passed ? 'pass' : 'continue_with_correction', transcript: null,
+            feedback_en: passed ? 'Simulated result: correct!' : 'Simulated result: not quite.', feedback_th: passed ? 'ผลจำลอง: ถูกต้อง!' : 'ผลจำลอง: ยังไม่ถูกนะ!' };
+        }
+        const result = previewAnswerSession(session, shownItem, { item_id: shownItem.id, is_correct: passed,
+          feedback_en: evaluation.feedback_en, feedback_th: evaluation.feedback_th, evaluation });
         setNextSession(result); setAnswer(result.last_answer);
       } else {
         const result = await evaluateDailyChallengeSpeakingItem(shownItem.id, speakingUri, DAILY_SPEAKING_FILE);
-        if ('retry_recording' in result) {
-          setSpeakingError(th ? result.evaluation.feedback_th ?? 'กรุณาบันทึกเสียงใหม่' : result.evaluation.feedback_en ?? 'Please record again.');
-          setSpeakingRetryKey((value) => value + 1);
-          return;
-        }
+        if ('retry_recording' in result) { showSpeakingRetry(result); return; }
         captureCompletion(result);
         setNextSession(result); setAnswer(result.last_answer);
       }
     } catch (cause) {
       setSpeakingError(cause instanceof Error ? cause.message : 'Could not check your recording.');
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setEvaluatingSpeaking(false); }
   };
 
   const handleReplaceSpeaking = async () => {
     if (!shownItem || shownItem.type !== 'speaking' || busy) return;
     if (preview && session) {
-      const word = PREVIEW_WORDS[shownItem.position - 1];
-      const replacement: DailyChallengeItem = {
-        id: shownItem.id, position: shownItem.position, type: 'vocab', word_en: word.word,
-        context_sentence_en: null, context_sentence_th: null,
-        options_th: word.options.map((text, index) => ({ label: 'ABC'[index], text })),
-        audio_lesson_external_id: word.lesson, audio_key: word.audio,
-      };
+      const replacement = previewVocabulary(shownItem.position);
       setShownItem(replacement);
       setSession({ ...session, current_item: replacement });
       return;
@@ -400,10 +394,42 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
             <MaterialIcons name="close" size={29} color={theme.colors.text} />
           </Pressable>
         </View>
-        {preview ? <AppText language={uiLanguage} variant="caption" style={styles.previewLabel}>{th ? 'ตัวอย่างสำหรับแอดมิน · คำถามตัวอย่าง' : 'ADMIN PREVIEW · SAMPLE QUESTIONS'}</AppText> : null}
-        {preview && shownItem?.id === DAILY_CHALLENGE_AUDIO_PREVIEW.id ? <AppText language={uiLanguage} variant="caption" style={styles.previewLabel}>{th ? 'เลเวล 1.7 · คำถามฟังเสียง' : 'LEVEL 1.7 · AUDIO-ONLY QUESTION'}</AppText> : null}
-        {preview && !completed ? <Pressable accessibilityRole="button" onPress={showFeedbackPreview} style={styles.previewFeedbackLink}><AppText language={uiLanguage} variant="caption" style={styles.previewFeedbackLinkText}>{th ? 'ดูหน้าสรุปผล' : 'VIEW FEEDBACK PAGES'}</AppText></Pressable> : null}
-        {preview && shownItem?.type === 'speaking' ? <AppText language={uiLanguage} variant="caption" style={styles.previewSpeakingLabel}>{th ? 'ผลประเมินการพูดในตัวอย่างเป็นผลจำลอง' : 'SPEAKING FEEDBACK IS SIMULATED IN PREVIEW'}</AppText> : null}
+        {preview ? <View style={styles.previewTools}>
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: previewToolsOpen }} onPress={() => setPreviewToolsOpen(value => !value)} style={styles.previewToolsHeading}>
+            <AppText language={uiLanguage} variant="caption" style={styles.previewToolsTitle}>{th ? 'ตัวอย่าง · เครื่องมือทดสอบ' : 'PREVIEW · TEST CONTROLS'}</AppText>
+            <MaterialIcons name={previewToolsOpen ? 'expand-less' : 'expand-more'} size={20} color={theme.colors.text} />
+          </Pressable>
+          {previewToolsOpen ? <ScrollView style={styles.previewToolsBody} nestedScrollEnabled>
+            <AppText language={uiLanguage} variant="caption" style={styles.previewHint}>{th ? 'เสียงและไมโครโฟนใช้งานจริง · ผลประเมินการพูดและสตรีคเป็นผลจำลอง · ไม่บันทึกความคืบหน้า' : 'Real speaking evaluation by default; other outcomes are test overrides. Lesson and challenge progress are not saved.'}</AppText>
+            <View style={styles.previewToolRow}>
+              {[
+                { label: th ? 'เริ่มใหม่' : 'Restart', item: previewItem(1) },
+                { label: th ? 'คำศัพท์' : 'Vocabulary', item: previewVocabulary(1) },
+                { label: th ? 'ไวยากรณ์ MC' : 'MC grammar', item: previewItem(2) },
+                { label: th ? 'ถูก/ผิด' : 'Correct/incorrect', item: previewJudgment() },
+                { label: th ? 'แก้ประโยคผิด' : 'Incorrect + rewrite', item: previewJudgment(false) },
+                { label: th ? 'ฟังเสียง' : 'Listening', item: DAILY_CHALLENGE_AUDIO_PREVIEW },
+                { label: th ? 'สนทนา' : 'Conversation', item: previewSpeaking('open') },
+                { label: th ? 'พูดตาม' : 'Pronunciation', item: previewSpeaking('pronunciation') },
+                { label: th ? 'แปลภาษา' : 'Translation', item: previewSpeaking('translation') },
+                { label: th ? 'ผลคะแนน' : 'Results', item: null },
+              ].map(({ label, item }) => <Pressable key={label} accessibilityRole="button" disabled={busy || previewCaptureBusy || previewNavigating} onPress={() => void resetPreview(item)} style={styles.previewToolButton}><AppText language={uiLanguage} variant="caption" style={styles.previewToolText}>{label}</AppText></Pressable>)}
+            </View>
+            <AppText language={uiLanguage} variant="caption" style={styles.previewHint}>{th ? 'ผลประเมินการพูดครั้งถัดไป' : 'Next speaking evaluation'}</AppText>
+            <View style={styles.previewToolRow}>
+              {(['real', 'pass', 'retry', 'incorrect', 'unclear', 'error'] as const).map(value => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: previewSpeakingOutcome === value }} disabled={busy || previewCaptureBusy || previewNavigating} onPress={() => { setPreviewSpeakingOutcome(value); setSpeakingState({ attempt: 1, unclearCount: 0, previous: null }); setAnswer(null); setNextSession(null); setSpeakingError(null); setError(null); }} style={[styles.previewToolButton, previewSpeakingOutcome === value && styles.previewToolSelected]}><AppText language="en" variant="caption" style={styles.previewToolText}>{value}</AppText></Pressable>)}
+            </View>
+            <AppText language={uiLanguage} variant="caption" style={styles.previewHint}>{th ? 'สตรีคจำลองเมื่อจบ' : 'Completed streak scenario'}</AppText>
+            <View style={styles.previewToolRow}>
+              {[1, 7, 30].map(value => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: previewStreakCount === value }} onPress={() => setPreviewStreakCount(value)} style={[styles.previewToolButton, previewStreakCount === value && styles.previewToolSelected]}><AppText language={uiLanguage} variant="caption" style={styles.previewToolText}>{value}{th ? ' วัน' : ' days'}</AppText></Pressable>)}
+            </View>
+            {completed ? <View style={styles.previewToolRow}>
+              <Pressable accessibilityRole="button" onPress={() => router.push(`/daily-challenge-first-completion-preview?score=${score}`)} style={styles.previewToolButton}><AppText language={uiLanguage} variant="caption" style={styles.previewToolText}>{th ? 'ผลครั้งแรก' : 'First-time result design'}</AppText></Pressable>
+              <Pressable accessibilityRole="button" onPress={() => router.push(`/daily-challenge-returning-completion-preview?score=${score}&streak=${previewStreakCount}`)} style={styles.previewToolButton}><AppText language={uiLanguage} variant="caption" style={styles.previewToolText}>{th ? 'ผลครั้งถัดไป' : 'Returning result design'}</AppText></Pressable>
+            </View> : null}
+          </ScrollView> : null}
+        </View> : null}
+        {preview && shownItem?.type === 'speaking' ? <AppText language={uiLanguage} variant="caption" style={styles.previewHint}>{previewSpeakingOutcome === 'real' ? th ? 'ตัวอย่าง: ประเมินเสียงจริง โดยไม่บันทึกความคืบหน้า ใช้โควตาการฝึกพูดตามปกติ' : 'Preview: real speaking evaluation. Progress is not saved; normal speaking usage applies.' : th ? `ตัวอย่าง: ผลประเมินจำลอง (${previewSpeakingOutcome})` : `Preview: simulated evaluation (${previewSpeakingOutcome}). Your recording is not assessed.`}</AppText> : null}
 
         {session && !completed ? (
           <View style={styles.progress}>
@@ -438,7 +464,7 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
               <AppText language="en" variant="caption" style={styles.previewScoreLabel}>PREVIEW SCORE</AppText>
               {[0, 1, 2, 3, 4, 5].map((value) => <Pressable key={value} accessibilityRole="button" onPress={() => setPreviewScore(value)} style={[styles.previewScoreChoice, score === value && styles.previewScoreChoiceActive]}><AppText language="en" variant="caption">{value}</AppText></Pressable>)}
             </View> : null}
-            <DailyChallengeCompletion score={score} language={uiLanguage} preview={preview} onContinueLearning={(target) => {
+            <DailyChallengeCompletion score={score} language={uiLanguage} preview={preview} previewStreak={simulatedStreak} onContinueLearning={(target) => {
               if (!target) { router.replace('/(tabs)/lessons'); return; }
               const { lesson, started } = target;
               if ((lesson.stage === 'Beginner' || lesson.stage === 'Intermediate' || lesson.stage === 'Advanced' || lesson.stage === 'Expert') && typeof lesson.level === 'number') {
@@ -450,12 +476,17 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
           </>
         ) : shownItem && session?.status === 'in_progress' ? shownItem.type === 'speaking' ? (
           <>
-            <DailyChallengeSpeakingQuestion key={`${shownItem.id}:${speakingRetryKey}`} item={shownItem} language={uiLanguage} onRecorded={(uri) => { if (uri) void handleSpeakingSubmit(uri); }} onCannotSpeak={handleReplaceSpeaking} error={speakingError} disabled={busy || Boolean(answer)} answer={answer} onContinue={handleContinue} bottomInset={insets.bottom} />
+            {!previewSpeakingReady ? error ? <Button language={uiLanguage} title={th ? 'ลองอีกครั้ง' : 'RETRY'} onPress={() => void resetPreview(previewSpeaking(shownItem.practice_type))} /> : <View style={{ flex: 1 }}><SpeakingCoachLoader /></View> : <DailyChallengeSpeakingQuestion key={`${shownItem.id}:${speakingRetryKey}:${previewRun}`} item={shownItem} language={uiLanguage} onSubmit={handleSpeakingSubmit} simulated={preview && previewSpeakingOutcome !== 'real'} evaluating={evaluatingSpeaking} attemptNumber={speakingState.attempt} onRetry={() => { setAnswer(null); setSpeakingError(null); }} onCaptureBusyChange={preview ? setPreviewCaptureBusy : undefined} onBeforeRecord={async () => {
+              audioRequestId.current += 1;
+              player.current?.pause();
+              setAudioPlaying(false);
+              await playAnswerFeedbackSound.stop();
+            }} onCannotSpeak={handleReplaceSpeaking} error={speakingError} disabled={busy || Boolean(answer && !answer.requires_retry)} answer={answer} onContinue={handleContinue} bottomInset={insets.bottom} />}
           </>
         ) : shownItem.type === 'grammar' ? (
           <>
             <DailyChallengeGrammarQuestion
-              key={shownItem.id} item={shownItem} answer={grammarAnswer} onChange={setGrammarAnswer}
+              key={`${shownItem.id}:${previewRun}`} item={shownItem} answer={grammarAnswer} onChange={setGrammarAnswer}
               audioPlaying={audioPlaying} onAudio={() => void handleAudio()}
               disabled={Boolean(answer) || busy} language={uiLanguage} needsRewrite={needsRewrite} correct={answer?.is_correct}
             />
@@ -550,6 +581,15 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
 }
 
 const styles = StyleSheet.create({
+  previewTools: { borderWidth: 1, borderColor: '#D5D5D5', borderRadius: 8, backgroundColor: '#F5F5F5' },
+  previewToolsHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 8 },
+  previewToolsTitle: { fontSize: 11, fontWeight: '700' },
+  previewToolsBody: { maxHeight: 180, paddingHorizontal: 8 },
+  previewHint: { fontSize: 11, lineHeight: 16, color: '#555', marginBottom: 4 },
+  previewToolRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
+  previewToolButton: { paddingHorizontal: 10, paddingVertical: 8, borderWidth: 1, borderColor: '#BBB', borderRadius: 8, backgroundColor: '#FFF' },
+  previewToolSelected: { borderColor: BLUE, backgroundColor: '#D9F4FF' },
+  previewToolText: { fontSize: 11, lineHeight: 16 },
   screen: { flex: 1, backgroundColor: theme.colors.background },
   shell: { flex: 1, paddingHorizontal: 22 },
   header: { height: 56, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
@@ -583,10 +623,6 @@ const styles = StyleSheet.create({
   grammarFooter: { width: 'auto', marginHorizontal: -22, paddingHorizontal: 22, paddingBottom: 20 },
   checkFooter: { width: '100%', marginHorizontal: 0, paddingHorizontal: 0, paddingBottom: 20 },
   error: { color: theme.colors.error, marginTop: 24 },
-  previewLabel: { color: '#777', fontSize: 11, lineHeight: 16, textAlign: 'center' },
-  previewSpeakingLabel: { color: '#777', fontSize: 10, lineHeight: 15, textAlign: 'center' },
-  previewFeedbackLink: { alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 3 },
-  previewFeedbackLinkText: { color: '#357DAB', fontSize: 10, lineHeight: 15, textDecorationLine: 'underline' },
   loading: { textAlign: 'center', marginTop: 80 },
   completion: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 14 },
   previewScoreControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 4 },

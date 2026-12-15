@@ -34,9 +34,11 @@ export type DailyChallengeSpeakingItem = {
   id: string; position: number; type: 'speaking'; practice_type: 'pronunciation' | 'open' | 'translation';
   prompt_en: string | null; prompt_th: string | null; tip_en: string | null; tip_th: string | null;
   examples: { en?: string; th?: string }[]; prompt_audio_url: string | null;
+  instructional_attempt_number?: number; unclear_audio_count?: number; previous_evaluation?: Partial<SpeakingEvaluation> | null; last_evaluation?: Partial<SpeakingEvaluation> | null;
 };
 export type DailyChallengeItem = DailyChallengeVocabItem | DailyChallengeGrammarItem | DailyChallengeSpeakingItem;
-export type DailyChallengeAnswer = { item_id: string; selected_option?: string | null; is_correct?: boolean; correct_option?: string; user_answer?: unknown; requires_rewrite?: boolean; feedback_en?: string; feedback_th?: string; review_answer?: string; evaluation?: Partial<SpeakingEvaluation> };
+export type DailyChallengeAnswer = { item_id: string; selected_option?: string | null; is_correct?: boolean; correct_option?: string; user_answer?: unknown; requires_rewrite?: boolean; requires_retry?: boolean; retry_allowed?: boolean; feedback_en?: string; feedback_th?: string; review_answer?: string; evaluation?: Partial<SpeakingEvaluation> };
+export type DailyChallengeSpeakingRetry = { retry_recording: true; evaluation: Partial<SpeakingEvaluation>; instructional_attempt_number?: number; unclear_audio_count?: number; previous_evaluation?: Partial<SpeakingEvaluation> | null; retry_allowed?: boolean; unclear_audio_limit_reached?: boolean };
 export type DailyChallengeSession = {
   session_id: string;
   challenge_date: string;
@@ -100,7 +102,7 @@ export function replaceDailyChallengeSpeakingItem(itemId: string) {
   return request(`/api/daily-challenge/items/${encodeURIComponent(itemId)}/replace-speaking`, {});
 }
 
-export async function evaluateDailyChallengeSpeakingItem(itemId: string, uri: string, file: { name: string; mimeType: string }): Promise<DailyChallengeSession | { retry_recording: true; evaluation: { feedback_en?: string; feedback_th?: string } }> {
+export async function evaluateDailyChallengeSpeakingItem(itemId: string, uri: string, file: { name: string; mimeType: string }): Promise<DailyChallengeSession | DailyChallengeSpeakingRetry> {
   const { data, error } = await supabase.auth.getSession();
   if (error || !data.session?.access_token) throw new Error('Sign in to play the Daily Challenge.');
   if (!env.apiBaseUrl) throw new Error('Daily Challenge API is not configured.');
@@ -112,6 +114,32 @@ export async function evaluateDailyChallengeSpeakingItem(itemId: string, uri: st
   const payload = await response.json().catch(() => null);
   if (!response.ok) throw new Error(payload?.error || 'Could not check your recording.');
   return payload;
+}
+
+async function previewSpeakingRequest(path: string, body?: FormData) {
+  const { data, error } = await supabase.auth.getSession();
+  if (error || !data.session?.access_token) throw new Error('Sign in to test speaking practice.');
+  if (!env.apiBaseUrl) throw new Error('Daily Challenge API is not configured.');
+  const response = await fetch(`${env.apiBaseUrl.replace(/\/+$/, '')}/api/daily-challenge/preview/${path}`, {
+    method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${data.session.access_token}`, Accept: 'application/json' }, body,
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload) throw new Error(payload?.error || 'Speaking preview is unavailable.');
+  return payload;
+}
+
+export async function fetchDailyChallengePreviewSpeakingQuestion(type: DailyChallengeSpeakingItem['practice_type']): Promise<DailyChallengeSpeakingItem> {
+  return previewSpeakingRequest(`speaking-question?practice_type=${encodeURIComponent(type)}`);
+}
+
+export async function evaluateDailyChallengePreviewSpeakingItem(itemId: string, uri: string, file: { name: string; mimeType: string }, attempt: number, unclearCount: number, previous: Partial<SpeakingEvaluation> | null): Promise<DailyChallengeSpeakingRetry | { is_correct: boolean; evaluation: Partial<SpeakingEvaluation> }> {
+  const body = new FormData();
+  body.append('audio', new File(uri), file.name);
+  body.append('question_id', itemId);
+  body.append('instructional_attempt_number', String(attempt));
+  body.append('unclear_audio_count', String(unclearCount));
+  body.append('previous_evaluation', JSON.stringify(previous));
+  return previewSpeakingRequest('speaking-evaluate', body);
 }
 
 export async function fetchDailyChallengeAudioUrl(item: DailyChallengeVocabItem | DailyChallengeGrammarItem): Promise<string> {

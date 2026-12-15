@@ -1,6 +1,6 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Image, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
@@ -18,6 +18,7 @@ import { ResponsivePageShell } from '@/src/components/ui/ResponsivePageShell';
 import { useAppSession } from '@/src/context/app-session-context';
 import { useUiLanguage } from '@/src/context/ui-language-context';
 import { theme } from '@/src/theme/theme';
+import { previewOpeningStreak } from '@/src/lib/daily-challenge-preview';
 
 const BLUE = '#3CBFF2';
 export function DailyChallengeOpeningPreviewScreen({ preview = true }: { preview?: boolean }) {
@@ -27,7 +28,9 @@ export function DailyChallengeOpeningPreviewScreen({ preview = true }: { preview
   const { uiLanguage } = useUiLanguage();
   const { user } = useAppSession();
   const isThai = uiLanguage === 'th';
-  const [stats, setStats] = useState<DailyStreakResponse | null>(null);
+  const [liveStats, setStats] = useState<DailyStreakResponse | null>(null);
+  const [previewDays, setPreviewDays] = useState(0);
+  const stats = useMemo(() => preview ? previewOpeningStreak(previewDays) : liveStats, [preview, previewDays, liveStats]);
   const [challenge, setChallenge] = useState<DailyChallengeStatus | null>(null);
   const [statusLoading, setStatusLoading] = useState(!preview);
   const [currentLevel, setCurrentLevel] = useState<number | null>(null);
@@ -38,8 +41,8 @@ export function DailyChallengeOpeningPreviewScreen({ preview = true }: { preview
 
   useFocusEffect(useCallback(() => {
     let active = true;
-    void fetchDailyStreak().then((value) => { if (active) setStats(value); }).catch(() => undefined);
     if (!preview) {
+      void fetchDailyStreak().then((value) => { if (active) setStats(value); }).catch(() => undefined);
       setStatusLoading(true);
       void fetchDailyChallengeStatus().then((value) => { if (active) setChallenge(value); })
         .catch(() => undefined).finally(() => { if (active) setStatusLoading(false); });
@@ -76,6 +79,13 @@ export function DailyChallengeOpeningPreviewScreen({ preview = true }: { preview
             <Image source={challengeHeader} resizeMode="contain" style={styles.heroImage} />
           </View>
 
+          {preview ? <View style={styles.previewControls}>
+            <AppText language={uiLanguage} variant="caption">{isThai ? 'ตัวอย่าง · เลือกสถานการณ์' : 'PREVIEW · Choose a scenario'}</AppText>
+            <View style={styles.previewRow}>
+              {[0, 7].map(days => <Pressable key={days} accessibilityRole="button" accessibilityState={{ selected: previewDays === days }} onPress={() => setPreviewDays(days)} style={[styles.previewChoice, previewDays === days && { borderColor: BLUE }]}><AppText language={uiLanguage} variant="caption">{days === 0 ? isThai ? 'ครั้งแรก' : 'First time' : isThai ? 'กลับมาทำต่อ' : 'Returning learner'}</AppText></Pressable>)}
+            </View>
+          </View> : null}
+
           <View style={styles.streakCard}>
             <View style={styles.streakTitleRow}>
               <AppText language={uiLanguage} variant="title" style={styles.streakTitle}>
@@ -99,7 +109,7 @@ export function DailyChallengeOpeningPreviewScreen({ preview = true }: { preview
               <AppText language={uiLanguage} variant="caption" style={styles.metaText}>{isThai ? stageTh ?? 'ระดับ' : stage ?? 'Level'}</AppText>
               <AppText language={uiLanguage} variant="caption" style={[styles.metaText, styles.duration]}>{isThai ? '‹ 2 นาที' : '‹ 2 minutes'}</AppText>
             </View>
-            <Button disabled={statusLoading} title={statusLoading ? (isThai ? 'กำลังโหลด…' : 'LOADING…') : challenge?.status === 'in_progress' && !challenge.closed ? (isThai ? 'ทำต่อ' : 'CONTINUE') : (isThai ? 'เริ่ม' : 'BEGIN')} language={uiLanguage} onPress={() => router.push(preview ? '/daily-challenge-play-preview' : '/daily-challenge')} style={styles.beginButton} textStyle={styles.beginText} />
+            <Button disabled={statusLoading} title={statusLoading ? (isThai ? 'กำลังโหลด…' : 'LOADING…') : challenge?.status === 'in_progress' && !challenge.closed ? (isThai ? 'ทำต่อ' : 'CONTINUE') : (isThai ? 'เริ่ม' : 'BEGIN')} language={uiLanguage} onPress={() => router.push(preview ? { pathname: '/daily-challenge-play-preview', params: { streak: String(previewDays + 1) } } : '/daily-challenge')} style={styles.beginButton} textStyle={styles.beginText} />
           </View>
         </ResponsivePageShell>
       </ScrollView>
@@ -108,6 +118,9 @@ export function DailyChallengeOpeningPreviewScreen({ preview = true }: { preview
 }
 
 const styles = StyleSheet.create({
+  previewControls: { gap: 6, marginTop: 8 },
+  previewRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  previewChoice: { paddingHorizontal: 10, paddingVertical: 8, borderWidth: 1, borderColor: '#CCC', borderRadius: 8 },
   screen: { flex: 1, backgroundColor: theme.colors.background },
   content: { flexGrow: 1 },
   pageShell: { flex: 1, paddingHorizontal: 24 },
@@ -118,7 +131,7 @@ const styles = StyleSheet.create({
   titleUnderline: { position: 'absolute', top: 35, left: 8 },
   description: { position: 'absolute', top: 73, left: 0, width: '53%', fontSize: 17, lineHeight: 26, fontWeight: '600', zIndex: 2 },
   heroImage: { position: 'absolute', width: '100%', height: '83%', left: 0, bottom: 16 },
-  streakCard: { backgroundColor: '#EBFFCA', borderWidth: 1.5, borderColor: theme.colors.text, borderRadius: 10, boxShadow: '5px 6px 0px #1E1E1E', paddingHorizontal: 18, paddingTop: 20, paddingBottom: 22, marginTop: 24 },
+  streakCard: { backgroundColor: '#EEFFC9', borderWidth: 1, borderColor: '#99C64F', borderRadius: 10, paddingHorizontal: 18, paddingTop: 20, paddingBottom: 22, marginTop: 24 },
   streakTitleRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10 },
   streakTitle: { fontSize: 27, lineHeight: 35, fontWeight: '700' },
   lightning: { width: 36, height: 36 },

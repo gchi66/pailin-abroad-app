@@ -1,6 +1,6 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import React from 'react';
-import { Image, ScrollView, StyleSheet, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Polygon } from 'react-native-svg';
 import highScoreBanner from '@/assets/images/daily-challenge/daily-challenge-high-score.webp';
@@ -18,21 +18,23 @@ function ScoreSparkle({ style }: { style: React.ComponentProps<typeof Svg>['styl
   </Svg>;
 }
 
-export function DailyChallengeCompletionLayout({ score, language, onClose, children }: {
-  score: number; language: 'en' | 'th'; onClose: () => void; children: React.ReactNode;
+export function DailyChallengeCompletionLayout({ score, language, onClose, children, bannerExtraHeight = 0 }: {
+  score: number; language: 'en' | 'th'; onClose: () => void; children: React.ReactNode; bannerExtraHeight?: number;
 }) {
   const th = language === 'th';
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const perfect = score === 5;
   const bannerImage = perfect ? highScoreBanner : score >= 3 ? midScoreBanner : lowScoreBanner;
   const bannerAsset = Image.resolveAssetSource(bannerImage);
   const bannerAspectRatio = bannerAsset?.width && bannerAsset?.height ? bannerAsset.width / bannerAsset.height : 1608 / 1116;
+  const bannerFrameRatio = width / (width / bannerAspectRatio + bannerExtraHeight);
   const headline = perfect ? (th ? 'เยี่ยมมาก!' : 'Amazing!') : score >= 3 ? (th ? 'ทำได้ดี!' : 'Nice work!') : (th ? 'สู้ต่อไป!' : 'Keep going!');
   const color = perfect ? '#B9E671' : score >= 3 ? '#FFCF44' : '#FF9299';
   return <View style={[s.screen, { paddingTop: insets.top }]}>
     <ScrollView bounces={false} showsVerticalScrollIndicator={false} contentContainerStyle={s.scrollContent}>
-      <View accessibilityRole="image" accessibilityLabel={th ? 'ภาพประกอบผลชาเลนจ์' : 'Challenge result illustration'} style={[s.banner, { aspectRatio: bannerAspectRatio }]}>
-        <Image source={bannerImage} resizeMode="contain" style={s.bannerImage} accessible={false} />
+      <View accessibilityRole="image" accessibilityLabel={th ? 'ภาพประกอบผลชาเลนจ์' : 'Challenge result illustration'} style={[s.banner, { aspectRatio: bannerFrameRatio }]}>
+        <Image source={bannerImage} resizeMode={bannerExtraHeight > 0 ? 'cover' : 'contain'} style={s.bannerImage} accessible={false} />
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel={th ? 'ไปยังเส้นทางการเรียนของฉัน' : 'Go to My Pathway'} hitSlop={8} onPress={onClose} style={s.close}><MaterialIcons name="close" size={25} color={theme.colors.text} /></Pressable>
       <View style={s.panel}><View style={[s.content, { paddingBottom: Math.max(insets.bottom + 12, 24) }]}>
@@ -56,7 +58,7 @@ const s = StyleSheet.create({
   banner: { width: '100%', flexShrink: 0, overflow: 'hidden', backgroundColor: '#B79BE5' },
   bannerImage: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
   close: { position: 'absolute', top: 12, right: 16, width: 40, height: 40, zIndex: 2, alignItems: 'center', justifyContent: 'center' },
-  panel: { flexGrow: 1, marginTop: -24, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#FFFFFF', paddingTop: 24 },
+  panel: { flexGrow: 1, borderWidth: 1, borderColor: '#1E1E1E', marginTop: -24, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#FFFFFF', paddingTop: 24 },
   content: { flexGrow: 1, width: '100%', maxWidth: 560, alignSelf: 'center', alignItems: 'center', paddingHorizontal: 20 },
   headline: { fontSize: 25, lineHeight: 32, fontWeight: '700', textAlign: 'center' },
   scoreWrap: { width: '100%', alignItems: 'center', marginTop: 4, marginBottom: 12 },

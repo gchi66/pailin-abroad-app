@@ -1544,6 +1544,7 @@ const styles = StyleSheet.create({
   planCardHeader: {
     minHeight: 54,
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: theme.spacing.sm,
@@ -1560,6 +1561,7 @@ const styles = StyleSheet.create({
   },
   planCardTitleRow: {
     minWidth: 0,
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.spacing.sm,
@@ -1585,6 +1587,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#2563EB',
   },
   planTitle: {
+    flexShrink: 1,
     fontWeight: '800',
     fontSize: 17,
     lineHeight: 23,
@@ -1595,7 +1598,9 @@ const styles = StyleSheet.create({
   },
   planPriceRow: {
     flexShrink: 0,
+    maxWidth: '100%',
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'baseline',
     gap: 4,
   },

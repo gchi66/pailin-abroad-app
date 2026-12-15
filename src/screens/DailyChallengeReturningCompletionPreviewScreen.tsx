@@ -1,10 +1,9 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Image, StyleSheet, View } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Image, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import lightning from '@/assets/images/daily-challenge/challenge-streak-lightning.png';
 import { prefetchResolvedLesson } from '@/src/api/lessons';
-import { fetchDailyStreak, type DailyStreakResponse } from '@/src/api/user';
 import { DailyChallengeCompletionLayout } from '@/src/components/daily-challenge/DailyChallengeCompletionLayout';
 import { StreakWeekRow } from '@/src/components/StreakWeekRow';
 import { AppText } from '@/src/components/ui/AppText';
@@ -13,31 +12,41 @@ import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressabl
 import { useAppSession } from '@/src/context/app-session-context';
 import { useUiLanguage } from '@/src/context/ui-language-context';
 import { loadPaidResumeLesson } from '@/src/lib/pathway-resume';
-import { currentStreakCount } from '@/src/lib/streak-week';
+import { previewCompletedStreak } from '@/src/lib/daily-challenge-preview';
 import { placementColors } from '@/src/theme/placement';
 import { theme } from '@/src/theme/theme';
 
-export function DailyChallengeReturningCompletionPreviewScreen({ score }: { score: number }) {
+export function DailyChallengeReturningCompletionPreviewScreen({ score, streakCount = 7 }: { score: number; streakCount?: number }) {
   const router = useRouter();
   const { uiLanguage } = useUiLanguage();
   const { hasMembership } = useAppSession();
   const th = uiLanguage === 'th';
-  const [streak, setStreak] = useState<DailyStreakResponse | null>(null);
-  const [streakError, setStreakError] = useState(false);
-  const [retry, setRetry] = useState(0);
+  const { width, height, fontScale } = useWindowDimensions();
+  const spacingKey = `${width}:${height}:${fontScale}:${uiLanguage}`;
+  const [spacing, setSpacing] = useState<{ key: string; cardBottom: number | null; footerTop: number | null }>({ key: spacingKey, cardBottom: null, footerTop: null });
+  // Measure spare space once at the banner's natural size. Re-measuring the
+  // expanded layout would feed the adjustment back into itself.
+  const recordSpacing = (field: 'cardBottom' | 'footerTop', value: number) => {
+    setSpacing((previous) => {
+      const current = previous.key === spacingKey ? previous : { key: spacingKey, cardBottom: null, footerTop: null };
+      return current[field] === null ? { ...current, [field]: value } : current;
+    });
+  };
+  const spareSpace = spacing.key === spacingKey && spacing.cardBottom !== null && spacing.footerTop !== null
+    ? Math.max(0, spacing.footerTop - spacing.cardBottom) : 0;
+  // Consume only existing flexible space, keeping the footer at the same screen position.
+  const bannerExtraHeight = Math.min(48, Math.floor(spareSpace));
+  const streak = useMemo(() => previewCompletedStreak(streakCount), [streakCount]);
   const [nextLesson, setNextLesson] = useState<Awaited<ReturnType<typeof loadPaidResumeLesson>> | undefined>(undefined);
 
   useFocusEffect(useCallback(() => {
     let active = true;
-    // Previews read the real account state without recording a check-in or completion.
-    void fetchDailyStreak().then((value) => { if (active) { setStreak(value); setStreakError(false); } })
-      .catch((error) => { console.warn('[daily-challenge] streak preview failed', { attempt: retry + 1, error }); if (active) setStreakError(true); });
     void loadPaidResumeLesson().then((value) => { if (active) setNextLesson(value); })
       .catch(() => { if (active) setNextLesson(null); });
     return () => { active = false; };
-  }, [retry]));
+  }, []));
 
-  const count = streak ? currentStreakCount(streak) : null;
+  const count = streak.daily_streak;
   const lesson = nextLesson?.lesson;
   const checkpoint = lesson && [lesson.title, lesson.title_th].some((value) => String(value ?? '').toLowerCase().includes('checkpoint'));
   const lessonNumber = lesson && typeof lesson.level === 'number' && typeof lesson.lesson_order === 'number' ? `${lesson.level}.${lesson.lesson_order}` : null;
@@ -51,17 +60,16 @@ export function DailyChallengeReturningCompletionPreviewScreen({ score }: { scor
     router.push({ pathname: '/lesson-preview/[id]', params: { id: nextLesson.lesson.id, libraryRoute: hasMembership ? 'library' : 'free-library', started: nextLesson.started ? '1' : '0' } });
   };
 
-  return <DailyChallengeCompletionLayout score={score} language={uiLanguage} onClose={() => router.replace('/(tabs)')}>
-    <View style={s.streakCard}>
+  return <DailyChallengeCompletionLayout bannerExtraHeight={bannerExtraHeight} score={score} language={uiLanguage} onClose={() => router.replace('/(tabs)')}>
+    <View style={s.streakCard} onLayout={({ nativeEvent }) => recordSpacing('cardBottom', nativeEvent.layout.y + nativeEvent.layout.height)}>
       <View style={s.heading}>
-        <AppText language={uiLanguage} style={s.title}>{streakError ? (th ? 'โหลดสตรีคไม่ได้' : 'Could not load your streak') : count === null ? (th ? 'กำลังโหลดสตรีค…' : 'Loading your streak…') : count === 0 ? (th ? 'เริ่มสตรีคของคุณ!' : 'Start your streak!') : th ? `สตรีค ${count} วัน!` : `${count}-day streak!`}</AppText>
+        <AppText language={uiLanguage} style={s.title}>{th ? `สตรีค ${count} วัน!` : `${count}-day streak!`}</AppText>
         <Image source={lightning} resizeMode="contain" style={s.lightning} />
       </View>
       <AppText language={uiLanguage} style={s.subtitle}>{th ? 'เจอกันพรุ่งนี้!' : 'See you tomorrow!'}</AppText>
-      {streakError ? <Pressable accessibilityRole="button" onPress={() => setRetry((value) => value + 1)} style={s.retry}><AppText language={uiLanguage} style={s.retryText}>{th ? 'ลองอีกครั้ง' : 'Retry'}</AppText></Pressable>
-        : streak ? <StreakWeekRow language={uiLanguage} streak={streak} challengeCompleted /> : <ActivityIndicator style={s.loading} color="#99C64F" />}
+      <StreakWeekRow language={uiLanguage} streak={streak} challengeCompleted />
     </View>
-    <View style={s.footer}>
+    <View style={s.footer} onLayout={({ nativeEvent }) => recordSpacing('footerTop', nativeEvent.layout.y)}>
       <Button disabled={nextLesson === undefined} language={uiLanguage} title={buttonLabel} onPress={openNextLesson} style={s.button} textStyle={s.buttonText} />
       <Pressable accessibilityRole="button" onPress={() => router.replace('/(tabs)')} style={s.pathway}>
         <AppText language={uiLanguage} style={s.pathwayText}>{th ? 'ไปที่เส้นทางการเรียนของฉัน' : 'GO TO MY PATHWAY'}</AppText>

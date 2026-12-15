@@ -13,15 +13,26 @@ import {
   scheduleDailyReminder,
 } from '@/src/lib/daily-reminder';
 import { queueLessonLibraryPreview } from '@/src/lib/lesson-library-selection';
+import { registerForPushNotifications } from '@/src/lib/push-registration';
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldPlaySound: false,
-    shouldSetBadge: false,
-    shouldShowBanner: false,
-    shouldShowList: false,
-  }),
+  handleNotification: async (notification) => {
+    const trigger = notification.request.trigger;
+    const isPush = Boolean(trigger && 'type' in trigger && trigger.type === 'push');
+    return {
+      shouldPlaySound: isPush,
+      shouldSetBadge: false,
+      shouldShowBanner: isPush,
+      shouldShowList: isPush,
+    };
+  },
 });
+
+const refreshPushRegistration = () => {
+  void registerForPushNotifications().catch((error) => {
+    console.warn('[push-registration] failed', error);
+  });
+};
 
 export function DailyReminderManager() {
   const router = useRouter();
@@ -117,7 +128,11 @@ export function DailyReminderManager() {
       return;
     }
 
+    refreshPushRegistration();
+    const pushTokenSubscription = Notifications.addPushTokenListener(refreshPushRegistration);
+
     const refreshReminder = () => {
+      refreshPushRegistration();
       void scheduleDailyReminder(languageRef.current, lessonRef.current).catch((error) => {
         console.warn('[daily-reminder] failed to refresh reminder', error);
       });
@@ -129,7 +144,10 @@ export function DailyReminderManager() {
       }
     });
 
-    return () => subscription.remove();
+    return () => {
+      subscription.remove();
+      pushTokenSubscription.remove();
+    };
   }, []);
 
   useEffect(() => {
@@ -149,6 +167,7 @@ export function DailyReminderManager() {
         permissions.granted ||
         permissions.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL
       ) {
+        refreshPushRegistration();
         await scheduleDailyReminder(uiLanguage, reminderLesson);
         return;
       }
@@ -161,6 +180,7 @@ export function DailyReminderManager() {
       const releaseBlockingPrompt = beginBlockingPrompt();
       try {
         await requestDailyReminderPermission(uiLanguage, reminderLesson);
+        refreshPushRegistration();
       } finally {
         releaseBlockingPrompt();
       }

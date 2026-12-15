@@ -9,6 +9,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { AppText } from '@/src/components/ui/AppText';
 import { AccountPageHeader } from '@/src/components/ui/AccountPageHeader';
 import { DebutPromoModal } from '@/src/components/promo/DebutPromoModal';
+import { PushNotificationSetup } from '@/src/components/PushNotificationSetup';
 import { FLOATING_TAB_BAR_PAGE_BOTTOM_PADDING } from '@/src/components/navigation/layout';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
@@ -464,6 +465,7 @@ export function ProfileScreen() {
               </Pressable>
             </View>
             {profile?.is_admin === true ? <Stack gap="sm" style={styles.adminLinks}>
+              <PushNotificationSetup />
               <Button
                 title={isFreeUserPreview ? copy.exitFreeUserPreview : copy.freeUserPreview}
                 language={uiLanguage}

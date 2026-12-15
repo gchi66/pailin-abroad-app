@@ -60,6 +60,10 @@ export function DailyChallengeGrammarQuestion({
     promptImages.set(key, { image_key: key, url: lessonImageUrl(key), alt_text: match[2]?.trim() || '' });
   }
   const instruction = language === 'th' && item.prompt_th ? item.prompt_th : item.prompt;
+  const sectionLabel = language === 'th' && item.display_type_th ? item.display_type_th : item.display_type;
+  const promptText = cleanPrompt(instruction);
+  const normalizeLabel = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const showInstruction = Boolean(promptText) && normalizeLabel(promptText) !== normalizeLabel(sectionLabel);
   const questionImageUrl = item.content.image_url ? lessonImageUrl(item.content.image_url) : null;
   const audioOnly = type === 'fill_blank' && Boolean(item.content.audio_key) && !stem.trim() && !questionImageUrl;
   const minBlankLength = Math.max(1, item.content.blanks?.[0]?.min_len ?? 5);
@@ -78,9 +82,9 @@ export function DailyChallengeGrammarQuestion({
             accessibilityLabel={image.alt_text || (language === 'th' ? 'ภาพประกอบคำถาม' : 'Question image')} />
         </View>
       ))}
-      <AppText language={language} variant="body" style={styles.instruction}>{cleanPrompt(instruction)}</AppText>
+      {showInstruction ? <AppText language={language} variant="body" style={styles.instruction}>{promptText}</AppText> : null}
       <View style={styles.questionTop}>
-        <View style={styles.sectionLabel}><PracticeSectionLabel icon="◎" label={language === 'th' && item.display_type_th ? item.display_type_th : item.display_type} language={language} /></View>
+        <View style={styles.sectionLabel}><PracticeSectionLabel icon="◎" label={sectionLabel} language={language} /></View>
         <Image source={pailin} style={styles.pailin} resizeMode="contain" />
       </View>
       {audioOnly ? (
@@ -159,19 +163,7 @@ export function DailyChallengeGrammarQuestion({
               }}
             />
           </View>
-          {item.example ? (
-            <SentenceTransformExampleDisclosure
-              correctedSentence={item.example.example_answer || undefined}
-              expanded={exampleExpanded}
-              isJudgment
-              label={language === 'th' ? 'ตัวอย่าง' : 'Example'}
-              language={language}
-              sentence={item.example.stem || item.example.text || ''}
-              sentenceInlines={item.example.stem_runs}
-              sourceIsCorrect={item.example.example_is_correct === true}
-              onToggle={() => setExampleExpanded((value) => !value)}
-            />
-          ) : null}
+
         </View>
       ) : type !== 'multiple_choice' && type !== 'fill_blank' ? (
         <View style={styles.textInputShell}>
@@ -185,6 +177,19 @@ export function DailyChallengeGrammarQuestion({
             placeholder={language === 'th' ? 'พิมพ์คำตอบ' : 'Type your answer'}
             style={[styles.textInput, { height: openInputHeight }]} />
         </View>
+      ) : null}
+      {isJudgment && needsRewrite && item.example ? (
+        <SentenceTransformExampleDisclosure
+          correctedSentence={item.example.example_answer || undefined}
+          expanded={exampleExpanded}
+          isJudgment
+          label={language === 'th' ? 'ตัวอย่าง' : 'Example'}
+          language={language}
+          sentence={item.example.stem || item.example.text || ''}
+          sentenceInlines={item.example.stem_runs}
+          sourceIsCorrect={item.example.example_is_correct === true}
+          onToggle={() => setExampleExpanded((value) => !value)}
+        />
       ) : null}
     </ScrollView>
   );
@@ -219,7 +224,7 @@ const styles = StyleSheet.create({
   inputArea: { marginTop: 16 },
   textInputShell: { minHeight: 58, borderWidth: 1.5, borderColor: theme.colors.text, borderRadius: 11, backgroundColor: '#FFF', paddingHorizontal: 14, paddingVertical: 10, marginTop: 16, justifyContent: 'center' },
   textInput: { width: '100%', minHeight: 24, padding: 0, fontSize: 16, textAlignVertical: 'center', transform: [{ translateY: 2 }] },
-  rewriteGroup: { gap: 14, marginTop: 16 },
+  rewriteGroup: { gap: 14, marginTop: 16, marginBottom: 16 },
   rewriteInputShell: { minHeight: 52, width: '100%', justifyContent: 'center', borderWidth: 1.5, borderColor: theme.colors.border, borderRadius: 11, backgroundColor: theme.colors.surface, paddingHorizontal: 14, paddingVertical: 8, boxShadow: '2px 2px 0px #1E1E1E' },
   rewriteInputShellTwoLine: { minHeight: 58 },
   rewriteInput: { width: '100%', minHeight: 22, padding: 0, borderWidth: 0, backgroundColor: 'transparent', ...practicePresentation.responseInput, textAlignVertical: 'top', includeFontPadding: false },

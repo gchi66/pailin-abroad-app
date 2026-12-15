@@ -62,6 +62,7 @@
     },
     "android": {
       "package": "com.pailinabroad.app",
+      "googleServicesFile": "./android/app/google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#C7F0FF",
         "foregroundImage": "./assets/images/app-logo-pailin-abroad-smile.png"

@@ -2,7 +2,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useState } from 'react';
-import { Alert, Image, Modal, ScrollView, StyleSheet, View, type ImageSourcePropType } from 'react-native';
+import { Alert, Image, Modal, ScrollView, StyleSheet, View, useWindowDimensions, type ImageSourcePropType } from 'react-native';
 
 import pailinThumbsUp from '@/assets/images/characters/pailin_thumbs_up_head.webp';
 import lightning from '@/assets/images/daily-challenge/challenge-streak-lightning.png';
@@ -34,9 +34,13 @@ export function PlacementDailyChallengeResult({ level, onBeforeStart, preview = 
   const { hasAccount, continueAsGuest } = useAppSession();
   const th = uiLanguage === 'th';
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const bannerImage = PLACEMENT_RESULT_BANNERS[level];
   const bannerAsset = bannerImage ? Image.resolveAssetSource(bannerImage) : null;
   const bannerAspectRatio = bannerAsset?.width && bannerAsset?.height ? bannerAsset.width / bannerAsset.height : 1 / 0.72;
+  // Lower the whole panel to align with the Daily Challenge result pages.
+  // Extend the artwork too, keeping it behind the rounded panel corners.
+  const bannerFrameRatio = width / (width / bannerAspectRatio + 32);
   const [showSignup, setShowSignup] = useState(false);
   const [busy, setBusy] = useState(false);
   const stage = level <= 4 ? (th ? 'ระดับเริ่มต้น' : 'BEGINNER')
@@ -98,8 +102,8 @@ export function PlacementDailyChallengeResult({ level, onBeforeStart, preview = 
     <ScrollView bounces={false} showsVerticalScrollIndicator={false} contentContainerStyle={s.scrollContent}>
       {/* The image fills the banner, including the area behind the panel's rounded corners. */}
       <View testID="placement-result-banner" accessible accessibilityRole="image"
-        accessibilityLabel={th ? `ภาพประกอบระดับ ${level}` : `Level ${level} illustration`} style={[s.banner, { aspectRatio: bannerAspectRatio }]}>
-        {bannerImage ? <Image source={bannerImage} resizeMode="contain" style={s.bannerImage} accessible={false} /> : null}
+        accessibilityLabel={th ? `ภาพประกอบระดับ ${level}` : `Level ${level} illustration`} style={[s.banner, { aspectRatio: bannerFrameRatio }]}>
+        {bannerImage ? <Image source={bannerImage} resizeMode="cover" style={s.bannerImage} accessible={false} /> : null}
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel={preview ? (th ? 'ปิดตัวอย่าง' : 'Close preview') : th ? 'ปิดและไปยังเส้นทางของฉัน' : 'Close and go to My Pathway'}
         hitSlop={8} disabled={busy} onPress={() => void closeToPathway()} style={s.bannerClose}>
@@ -161,7 +165,7 @@ const s = StyleSheet.create({
   bannerClose: { position: 'absolute', top: 12, right: 16, zIndex: 2, width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   // Keep this panel above the banner with a full corner-radius overlap.
   // A white wrapper or a clipped banner at this seam would hide the image behind the curves.
-  panel: { flexGrow: 1, marginTop: -24, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#FFFFFF', paddingTop: 24 },
+  panel: { flexGrow: 1, borderWidth: 1, borderColor: '#1E1E1E', marginTop: -24, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#FFFFFF', paddingTop: 24 },
   content: { width: '100%', maxWidth: 560, alignSelf: 'center', alignItems: 'center', paddingHorizontal: 20 },
   startingPoint: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, backgroundColor: '#E3FFB3', borderRadius: 20, paddingHorizontal: 18, paddingVertical: 7 },
   eyebrow: { color: theme.colors.text, fontSize: 10, lineHeight: 14, letterSpacing: 0.8, fontWeight: '600', textAlign: 'center' },

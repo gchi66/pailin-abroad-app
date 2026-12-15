@@ -1,12 +1,12 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import {
   AudioQuality, IOSOutputFormat, RecordingPresets, requestRecordingPermissionsAsync,
-  setAudioModeAsync, setIsAudioActiveAsync, useAudioPlayer, useAudioPlayerStatus,
+  setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus,
   useAudioRecorder, useAudioRecorderState,
 } from 'expo-audio';
 import { Image } from 'expo-image';
-import React, { useEffect, useState } from 'react';
-import { Alert, Animated, Easing, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Animated, AppState, Easing, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import audioRedoImage from '@/assets/images/speaking-coach/audio-redo.png';
@@ -26,10 +26,12 @@ import starsGreenImage from '@/assets/images/speaking-coach/stars-green.png';
 import starsRedImage from '@/assets/images/speaking-coach/stars-red.png';
 import stopRecordRedImage from '@/assets/images/speaking-coach/stop-record-red.png';
 import type { DailyChallengeAnswer, DailyChallengeSpeakingItem } from '@/src/api/daily-challenge';
-import { practiceColors } from '@/src/components/practice/PracticeExerciseUI';
+import { PracticeAnswerFooter, practiceColors } from '@/src/components/practice/PracticeExerciseUI';
 import { AppText } from '@/src/components/ui/AppText';
+import { SpeakingCoachLoader } from '@/src/components/speaking/SpeakingCoachLoader';
 import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
 import { waitForAudioLoaded } from '@/src/lib/audio-playback';
+import { createAudioPlaybackGate } from '@/src/lib/audio-playback-gate';
 import { activatePlaybackAudioSession } from '@/src/lib/audio-session';
 import { theme } from '@/src/theme/theme';
 
@@ -44,12 +46,6 @@ const OPTIONS = Platform.OS === 'ios' ? IOS_OPTIONS : RecordingPresets.HIGH_QUAL
 export const DAILY_SPEAKING_FILE = Platform.OS === 'ios'
   ? { name: 'speaking-recording.wav', mimeType: 'audio/wav' }
   : { name: 'speaking-recording.m4a', mimeType: 'audio/mp4' };
-
-async function switchAudioSession(allowsRecording: boolean) {
-  await setIsAudioActiveAsync(false);
-  await setAudioModeAsync({ allowsRecording, playsInSilentMode: true });
-  await setIsAudioActiveAsync(true);
-}
 
 function RecordingButtonEmphasis({ children }: { children: React.ReactNode }) {
   return <View style={styles.recordingButtonEmphasis}>
@@ -86,12 +82,23 @@ function PulsingRecordingControl({ onPress }: { onPress: () => void }) {
   </View>;
 }
 
-export function DailyChallengeSpeakingQuestion({ item, language, onRecorded, onCannotSpeak, error, disabled, answer, onContinue, bottomInset }: {
+export function DailyChallengeSpeakingQuestion({ item, language, onSubmit, simulated = false, evaluating = false, attemptNumber = 1, onRetry, onCannotSpeak, onBeforeRecord, onCaptureBusyChange, error, disabled, answer, onContinue, bottomInset }: {
   item: DailyChallengeSpeakingItem; language: 'en' | 'th';
-  onRecorded: (uri: string | null) => void; onCannotSpeak: () => Promise<void>;
+  onSubmit: (uri: string) => Promise<void>; onCannotSpeak: () => Promise<void>;
+  simulated?: boolean; evaluating?: boolean; attemptNumber?: number; onRetry?: () => void;
+  onBeforeRecord: () => Promise<void>;
+  onCaptureBusyChange?: (busy: boolean) => void;
   error?: string | null; disabled?: boolean; answer: DailyChallengeAnswer | null;
   onContinue: () => void; bottomInset: number;
 }) {
+  const transition = useRef(false);
+  const mounted = useRef(true);
+  const playbackGate = useMemo(() => createAudioPlaybackGate(), []);
+  const [transitioning, setTransitioning] = useState(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; void playbackGate.stop(); };
+  }, [playbackGate]);
   const th = language === 'th';
   const tr = (en: string, thai: string) => th ? thai : en;
   const recorder = useAudioRecorder(OPTIONS);
@@ -101,7 +108,13 @@ export function DailyChallengeSpeakingQuestion({ item, language, onRecorded, onC
   const [recordedDuration, setRecordedDuration] = useState(0);
   const [showExample, setShowExample] = useState(false);
   const [replacing, setReplacing] = useState(false);
-  const promptPlayer = useAudioPlayer(item.prompt_audio_url);
+  useEffect(() => {
+    onCaptureBusyChange?.(transitioning || replacing || phase === 'recording');
+  }, [onCaptureBusyChange, transitioning, replacing, phase]);
+  useEffect(() => () => { onCaptureBusyChange?.(false); }, [onCaptureBusyChange]);
+  // Keep a paused prompt from asynchronously deactivating the session while
+  // the recorder is taking ownership of it.
+  const promptPlayer = useAudioPlayer(item.prompt_audio_url, { keepAudioSessionActive: true });
   const promptStatus = useAudioPlayerStatus(promptPlayer);
   const recordedPlayer = useAudioPlayer(recordedUri, { keepAudioSessionActive: true });
   const recordedStatus = useAudioPlayerStatus(recordedPlayer);
@@ -109,58 +122,131 @@ export function DailyChallengeSpeakingQuestion({ item, language, onRecorded, onC
   const isCorrect = Boolean(answer?.is_correct);
   const isUnclear = resultStatus === 'unclear_audio';
   const hasResult = Boolean(answer);
+  const retryRequired = answer?.requires_retry === true;
+  const retryAllowed = retryRequired && answer.retry_allowed !== false;
+  const unclearLimitReached = retryRequired && answer.retry_allowed === false;
   const example = item.examples[0];
   const duration = (milliseconds: number) => `${Math.floor(milliseconds / 60000)}:${String(Math.floor(milliseconds / 1000) % 60).padStart(2, '0')}`;
 
   const start = async () => {
+    if (transition.current || disabled || phase === 'recording') return;
+    transition.current = true;
+    setTransitioning(true);
+    let stage = 'permission';
+    let recordingMode = false;
     try {
       const permission = await requestRecordingPermissionsAsync();
+      if (!mounted.current || AppState.currentState !== 'active') return;
       if (!permission.granted) { Alert.alert('Microphone permission needed', 'Allow microphone access to record your answer.'); return; }
+      if (answer?.requires_retry) onRetry?.();
+      stage = 'stop-playback';
       promptPlayer.pause(); recordedPlayer.pause();
-      setRecordedUri(null); onRecorded(null);
-      await switchAudioSession(true);
+      await playbackGate.stop();
+      await onBeforeRecord();
+      if (!mounted.current || AppState.currentState !== 'active') return;
+      setRecordedUri(null); setRecordedDuration(0);
+      stage = 'recording-mode';
+      recordingMode = true;
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true, interruptionMode: 'doNotMix', shouldPlayInBackground: false });
+      if (!mounted.current || AppState.currentState !== 'active') throw new Error('Recording was interrupted. Please try again.');
+      stage = 'prepare';
+      // The native recorder activates its session during preparation. Activating
+      // separately here can fail during the playback-to-recording handoff on iOS.
       await recorder.prepareToRecordAsync(OPTIONS);
+      if (!mounted.current || AppState.currentState !== 'active') throw new Error('Recording was interrupted. Please try again.');
+      stage = 'record';
       recorder.record(); setPhase('recording');
-    } catch (cause) { Alert.alert('Could not record', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) {
+      console.warn('[daily-challenge] recording start failed', { stage, error: cause instanceof Error ? cause.message : String(cause) });
+      if (recordingMode && mounted.current) {
+        try { await recorder.stop(); } catch { /* Preparation may not have completed. */ }
+        try { await activatePlaybackAudioSession(); } catch (error) { console.warn('[daily-challenge] audio recovery failed', error); }
+      }
+      if (mounted.current) {
+        setPhase('prompt');
+        Alert.alert(tr('Could not record', 'บันทึกเสียงไม่ได้'), tr('Please try recording again. If it keeps failing, close and reopen the challenge.', 'กรุณาลองบันทึกเสียงอีกครั้ง หากยังไม่ได้ ให้ปิดแล้วเปิดชาเลนจ์ใหม่'));
+      }
+    } finally {
+      transition.current = false;
+      if (mounted.current) setTransitioning(false);
+    }
   };
   const stop = async () => {
+    if (transition.current || phase !== 'recording') return;
+    transition.current = true;
+    setTransitioning(true);
     try {
       const elapsed = recorderState.durationMillis;
-      await recorder.stop(); await switchAudioSession(false);
+      await recorder.stop();
       const uri = recorder.uri ?? recorder.getStatus().url;
       if (!uri) throw new Error('The recording did not produce an audio file.');
-      setRecordedDuration(elapsed); setRecordedUri(uri); onRecorded(uri); setPhase('review');
-    } catch (cause) { Alert.alert('Could not save recording', cause instanceof Error ? cause.message : 'Please try again.'); }
+      // Preserve a successful capture even if restoring playback fails.
+      try { await activatePlaybackAudioSession(); } catch (error) { console.warn('[daily-challenge] playback restore failed', error); }
+      if (!mounted.current) return;
+      setRecordedDuration(elapsed); setRecordedUri(uri); setPhase('review');
+    } catch (cause) {
+      console.warn('[daily-challenge] recording stop failed', cause);
+      if (mounted.current) Alert.alert('Could not save recording', 'Please try stopping the recording again.');
+    } finally {
+      transition.current = false;
+      if (mounted.current) setTransitioning(false);
+    }
   };
-  const playPrompt = async () => {
+  const submit = async () => {
+    if (transition.current || disabled || hasResult || phase !== 'review' || !recordedUri) return;
+    transition.current = true;
+    setTransitioning(true);
     try {
-      recordedPlayer.pause();
-      if (promptStatus.playing) { promptPlayer.pause(); return; }
-      await activatePlaybackAudioSession();
-      await waitForAudioLoaded(promptPlayer);
-      if (promptStatus.didJustFinish || (promptStatus.duration > 0 && promptStatus.currentTime >= promptStatus.duration - 0.05)) await promptPlayer.seekTo(0);
-      promptPlayer.play();
-    } catch { Alert.alert('Audio unavailable'); }
+      promptPlayer.pause(); recordedPlayer.pause();
+      await playbackGate.stop();
+      await onSubmit(recordedUri);
+    }
+    finally {
+      transition.current = false;
+      if (mounted.current) setTransitioning(false);
+    }
   };
-  const playRecording = async () => {
-    if (!recordedUri) return;
-    try {
-      promptPlayer.pause();
-      if (recordedStatus.playing) { recordedPlayer.pause(); return; }
-      await activatePlaybackAudioSession();
-      await waitForAudioLoaded(recordedPlayer);
-      if (recordedStatus.didJustFinish || (recordedStatus.duration > 0 && recordedStatus.currentTime >= recordedStatus.duration - 0.05)) await recordedPlayer.seekTo(0);
-      recordedPlayer.play();
-    } catch { Alert.alert('Audio unavailable'); }
+  const playPrompt = () => {
+    if (transition.current || phase === 'recording') return;
+    return playbackGate.run(async (isCurrent) => {
+      try {
+        recordedPlayer.pause();
+        if (promptStatus.playing) { promptPlayer.pause(); return; }
+        await activatePlaybackAudioSession();
+        if (!isCurrent()) return;
+        if (!await waitForAudioLoaded(promptPlayer, isCurrent)) return;
+        if (promptStatus.didJustFinish || (promptStatus.duration > 0 && promptStatus.currentTime >= promptStatus.duration - 0.05)) await promptPlayer.seekTo(0);
+        if (isCurrent()) promptPlayer.play();
+      } catch { if (isCurrent()) Alert.alert('Audio unavailable'); }
+    });
+  };
+  const playRecording = () => {
+    if (!recordedUri || transition.current || phase === 'recording') return;
+    return playbackGate.run(async (isCurrent) => {
+      try {
+        promptPlayer.pause();
+        if (recordedStatus.playing) { recordedPlayer.pause(); return; }
+        await activatePlaybackAudioSession();
+        if (!isCurrent()) return;
+        if (!await waitForAudioLoaded(recordedPlayer, isCurrent)) return;
+        if (recordedStatus.didJustFinish || (recordedStatus.duration > 0 && recordedStatus.currentTime >= recordedStatus.duration - 0.05)) await recordedPlayer.seekTo(0);
+        if (isCurrent()) recordedPlayer.play();
+      } catch { if (isCurrent()) Alert.alert('Audio unavailable'); }
+    });
   };
   const replaceSpeaking = async () => {
-    if (replacing || disabled) return;
+    if (replacing || disabled || transition.current) return;
+    transition.current = true;
     setReplacing(true);
     try {
       promptPlayer.pause(); recordedPlayer.pause();
-      if (phase === 'recording') { await recorder.stop(); await switchAudioSession(false); }
-      setRecordedUri(null); onRecorded(null); await onCannotSpeak();
-    } finally { setReplacing(false); }
+      await playbackGate.stop();
+      if (phase === 'recording') { await recorder.stop(); await activatePlaybackAudioSession(); }
+      setRecordedUri(null); await onCannotSpeak();
+    } catch (cause) {
+      console.warn('[daily-challenge] speaking replacement failed', cause);
+      if (mounted.current) Alert.alert('Could not replace question', 'Please try again.');
+    } finally { transition.current = false; if (mounted.current) setReplacing(false); }
   };
 
   const unclearRecording = isUnclear || Boolean(error && !hasResult);
@@ -195,21 +281,23 @@ export function DailyChallengeSpeakingQuestion({ item, language, onRecorded, onC
         <AppText variant="caption" style={styles.reviewDuration}>{duration(recordedDuration)}</AppText>
       </Pressable>
       {error ? <AppText language={language} variant="caption" style={styles.submitError}>{error}</AppText> : null}
-      {!hasResult ? <Pressable accessibilityRole="button" disabled={disabled} onPress={() => void start()} style={styles.redoButton}>
+      {!hasResult ? <Pressable accessibilityRole="button" disabled={disabled || transitioning} onPress={() => void start()} style={styles.redoButton}>
         <Image source={audioRedoImage} contentFit="contain" style={styles.redoIcon} />
         <AppText language={language} variant="caption" style={styles.redoLabel}>{tr('Record again', 'บันทึกใหม่')}</AppText>
       </Pressable> : null}
     </> : <>
       <AppText language={language} variant="caption" style={styles.actionTitle}>{item.practice_type === 'pronunciation' ? tr('Your turn!', 'ตาคุณแล้ว!') : item.practice_type === 'translation' ? tr('Translate the sentence', 'แปลประโยค') : tr('Respond to the question', 'ตอบคำถาม')}</AppText>
       <AppText language={language} variant="caption" style={styles.actionHint}>{tr('Tap to speak', 'แตะเพื่อพูด')}</AppText>
-      <RecordingButtonEmphasis><Pressable accessibilityRole="button" accessibilityLabel="Start recording" disabled={disabled} onPress={() => void start()} style={styles.micButton}>
+      <RecordingButtonEmphasis><Pressable accessibilityRole="button" accessibilityLabel="Start recording" disabled={disabled || transitioning} onPress={() => void start()} style={styles.micButton}>
         <Image source={microphoneWhiteImage} contentFit="contain" style={styles.micIcon} />
       </Pressable></RecordingButtonEmphasis>
-      <AppText language={language} variant="caption" style={styles.attemptLabel}>{tr('Try 1 of 2', 'ครั้งที่ 1 จาก 2')}</AppText>
+      <AppText language={language} variant="caption" style={styles.attemptLabel}>{tr(`Try ${attemptNumber} of 2`, `ครั้งที่ ${attemptNumber} จาก 2`)}</AppText>
       {error ? <AppText language={language} variant="caption" style={styles.submitError}>{error}</AppText> : null}
       {item.practice_type !== 'pronunciation' ? renderExample() : null}
     </>}
   </View>;
+
+  if (evaluating) return <View style={styles.container}><SpeakingCoachLoader accessibilityLabel={tr('Evaluating your answer', 'กำลังประเมินคำตอบ')} /></View>;
 
   return <View style={styles.container}>
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -244,17 +332,26 @@ export function DailyChallengeSpeakingQuestion({ item, language, onRecorded, onC
         <Pressable accessibilityRole="button" accessibilityLabel="Play your answer" disabled={!recordedUri} onPress={() => void playRecording()}>
           <Image source={recordedStatus.playing ? isCorrect ? pauseGreenImage : pauseRedImage : isCorrect ? playGreenImage : playRedImage} contentFit="contain" style={styles.learnerPlayIcon} />
         </Pressable>
-        <View style={styles.learnerCopy}><AppText language={language} variant="caption" style={styles.learnerTitle}>{tr('Your answer:', 'คำตอบของคุณ:')}</AppText><AppText variant="caption" style={styles.learnerTranscript}>{answer?.evaluation?.transcript || 'Transcript unavailable.'}</AppText></View>
+        <View style={styles.learnerCopy}><AppText language={language} variant="caption" style={styles.learnerTitle}>{tr('Your answer:', 'คำตอบของคุณ:')}</AppText><AppText language={language} variant="caption" style={styles.learnerTranscript}>{simulated ? tr('Preview recording — not transcribed.', 'เสียงตัวอย่าง — ไม่มีการถอดเสียง') : answer?.evaluation?.transcript || tr('Transcript unavailable.', 'ไม่มีข้อความถอดเสียง')}</AppText>
+          {!isCorrect && answer?.evaluation?.corrected_answer ? <AppText language="en" variant="caption" style={styles.learnerTranscript}>{answer.evaluation.corrected_answer}</AppText> : null}
+        </View>
       </View> : null}
       {!hasResult ? renderAction() : null}
-      {!hasResult ? <Pressable accessibilityRole="button" disabled={disabled || replacing} onPress={() => void replaceSpeaking()} style={styles.cannotSpeakButton}><AppText language={language} variant="caption" style={styles.cannotSpeakText}>{tr('I CAN’T SPEAK RIGHT NOW', 'ตอนนี้ยังพูดไม่ได้')}</AppText></Pressable> : null}
+
     </ScrollView>
     {hasResult ? <View style={[styles.resultFooter, isCorrect ? styles.resultFooterCorrect : styles.resultFooterIncorrect, { paddingBottom: Math.max(10, bottomInset + 6) }]}>
       <View style={styles.feedbackDetail}><Image source={isCorrect ? starsGreenImage : starsRedImage} contentFit="contain" style={styles.feedbackStars} /><View style={styles.feedbackCopy}>
         {(answer?.evaluation?.displayed_issues?.length ? answer.evaluation.displayed_issues.map((issue) => th ? issue.description_th || issue.description_en : issue.description_en) : [th ? answer?.feedback_th || answer?.feedback_en : answer?.feedback_en]).filter(Boolean).map((message, index) => <AppText key={`${index}-${message}`} language={language} variant="caption" style={styles.feedbackText}>{message}</AppText>)}
       </View></View>
-      <Pressable accessibilityRole="button" onPress={onContinue} style={[styles.continueButton, isCorrect ? styles.continueCorrect : styles.continueIncorrect]}><AppText language={language} variant="caption" style={styles.continueLabel}>{tr('CONTINUE', 'ไปต่อ')}</AppText></Pressable>
-    </View> : null}
+      <Pressable accessibilityRole="button" accessibilityLabel={retryAllowed ? 'Record another attempt' : unclearLimitReached ? 'Skip speaking question' : 'Continue'} disabled={transitioning || replacing} onPress={() => { if (retryAllowed) void start(); else if (unclearLimitReached) void replaceSpeaking(); else onContinue(); }} style={[styles.continueButton, isCorrect ? styles.continueCorrect : styles.continueIncorrect]}><AppText language={language} variant="caption" style={styles.continueLabel}>{unclearLimitReached ? tr('SKIP QUESTION', 'ข้ามคำถาม') : retryAllowed ? isUnclear ? tr('RECORD AGAIN', 'บันทึกใหม่') : tr('TRY AGAIN', 'ลองอีกครั้ง') : tr('CONTINUE', 'ไปต่อ')}</AppText></Pressable>
+      {retryAllowed ? <Pressable accessibilityRole="button" disabled={transitioning || replacing} onPress={() => void replaceSpeaking()} style={styles.cannotSpeakButton}><AppText language={language} variant="caption" style={styles.cannotSpeakText}>{tr('SKIP', 'ข้าม')}</AppText></Pressable> : null}
+    </View> : <PracticeAnswerFooter
+      disabled={phase !== 'review' || !recordedUri || Boolean(disabled) || transitioning}
+      language={language} status="idle"
+      labels={{ check: simulated ? tr('SHOW TEST RESULT', 'ดูผลจำลอง') : tr('SUBMIT ANSWER', 'ส่งคำตอบ'), checking: tr('SUBMITTING…', 'กำลังส่ง…'), continue: tr('CONTINUE', 'ไปต่อ'), correct: tr('Correct!', 'ถูกต้อง!'), incorrect: tr('Try again', 'ลองอีกครั้ง'), clear: tr('TRY AGAIN', 'ลองอีกครั้ง'), skip: replacing ? tr('SKIPPING…', 'กำลังข้าม…') : tr('SKIP', 'ข้าม') }}
+      onPrimary={() => void submit()} onSkip={() => void replaceSpeaking()}
+      style={{ paddingBottom: Math.max(10, bottomInset + 6) }}
+    />}
   </View>;
 }
 

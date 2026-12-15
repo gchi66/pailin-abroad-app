@@ -52,8 +52,8 @@ void SplashScreen.preventAutoHideAsync();
 function AppRouteGate() {
   const router = useRouter();
   const pathname = usePathname();
-  const params = useGlobalSearchParams<{ devtools?: string; preview?: string }>();
-  const { authError, hasAccount, hasCompletedOnboarding, isGuestMode, isLoading, profile } = useAppSession();
+  const params = useGlobalSearchParams<{ preview?: string }>();
+  const { authError, hasAccount, hasCompletedOnboarding, isGuestMode, isLoading } = useAppSession();
   const { hasSeenOpeningScreen, isOpeningScreenStateReady } = useOpeningScreen();
   const previousPathname = useRef<string | undefined>(undefined);
 
@@ -73,8 +73,6 @@ function AppRouteGate() {
   const isOnAuthCallbackRoute = pathname === '/auth/callback';
   const isOnEmailConfirmationRoute = pathname === '/email-confirmation';
   const isOnProtectedAccountRoute = pathname === '/account' || (pathname.startsWith('/account/') && pathname !== '/account/auth');
-  const isOnboardingDevtoolsMode =
-    isOnOnboardingRoute && params.devtools === '1' && profile?.is_admin === true;
   const shouldRedirectToOpening =
     !isLoading && isOpeningScreenStateReady && !hasSeenOpeningScreen && !isOnOpeningRoute;
   const shouldRedirectAwayFromOpening =
@@ -93,7 +91,6 @@ function AppRouteGate() {
     !isOnOnboardingRoute &&
     !isOnMembershipRoute &&
     !(isOnAuthCallbackRoute && authError);
-  const shouldRedirectToApp = !isLoading && hasAccount && hasCompletedOnboarding && isOnOnboardingRoute && !isOnboardingDevtoolsMode;
   const shouldResolveAuthenticatedEntryRoute =
     !isLoading &&
     hasAccount &&
@@ -166,14 +163,6 @@ function AppRouteGate() {
       router.replace('/onboarding');
       return;
     }
-
-    if (shouldRedirectToApp) {
-      let active = true;
-      void hasPendingDailyChallengeReturn().then((pending) => {
-        if (active) router.replace(pending ? '/daily-challenge' : '/(tabs)');
-      }).catch(() => { if (active) router.replace('/(tabs)'); });
-      return () => { active = false; };
-    }
   }, [
     hasAccount,
     hasCompletedOnboarding,
@@ -185,11 +174,10 @@ function AppRouteGate() {
     shouldRedirectAwayFromOpening,
     shouldRedirectSignedOutUser,
     shouldRedirectToOpening,
-    shouldRedirectToApp,
     shouldRedirectToOnboarding,
   ]);
 
-  if (!isOpeningScreenStateReady || shouldRedirectToOpening || shouldRedirectAwayFromOpening || shouldRedirectSignedOutUser || shouldResolveAuthenticatedEntryRoute || shouldRedirectToOnboarding || shouldRedirectToApp) {
+  if (!isOpeningScreenStateReady || shouldRedirectToOpening || shouldRedirectAwayFromOpening || shouldRedirectSignedOutUser || shouldResolveAuthenticatedEntryRoute || shouldRedirectToOnboarding) {
     return (
       <View pointerEvents="none" style={styles.routeGateOverlay}>
         <PageLoadingState />
