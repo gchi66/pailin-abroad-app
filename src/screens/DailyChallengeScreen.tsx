@@ -384,8 +384,8 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
 
   return (
     <View style={styles.screen}>
-      <ResponsivePageShell style={[styles.shell, { paddingTop: insets.top + 8 }]}>
-        <View style={styles.header}>
+      <ResponsivePageShell style={[styles.shell, completed ? styles.completedShell : { paddingTop: insets.top + 8 }]}>
+        {!completed ? <View style={styles.header}>
           <View style={styles.headerTitle}>
             <AppText language="en" variant="title" style={styles.title}>Daily Challenge</AppText>
             <Image source={lightning} style={styles.lightning} resizeMode="contain" />
@@ -393,7 +393,7 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
           <Pressable motionDisabled accessibilityRole="button" accessibilityLabel={th ? 'ปิด' : 'Close'} hitSlop={10} onPress={handleClose} style={styles.close}>
             <MaterialIcons name="close" size={29} color={theme.colors.text} />
           </Pressable>
-        </View>
+        </View> : null}
         {preview ? <View style={styles.previewTools}>
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: previewToolsOpen }} onPress={() => setPreviewToolsOpen(value => !value)} style={styles.previewToolsHeading}>
             <AppText language={uiLanguage} variant="caption" style={styles.previewToolsTitle}>{th ? 'ตัวอย่าง · เครื่องมือทดสอบ' : 'PREVIEW · TEST CONTROLS'}</AppText>
@@ -592,6 +592,7 @@ const styles = StyleSheet.create({
   previewToolText: { fontSize: 11, lineHeight: 16 },
   screen: { flex: 1, backgroundColor: theme.colors.background },
   shell: { flex: 1, paddingHorizontal: 22 },
+  completedShell: { paddingHorizontal: 0 },
   header: { height: 56, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   headerTitle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   title: { fontSize: 25, lineHeight: 35, fontWeight: '700' },
