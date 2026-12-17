@@ -29,6 +29,13 @@ function api({ ok = true, payload = { is_correct: true, evaluation: { status: 'p
   return { ...context.exports, requests };
 }
 
+test('audio URL lookup forwards cancellation so leaving or timing out stops the request', async () => {
+  const client = api({ payload: { url: 'https://audio.test/clip.mp3' } });
+  const controller = new AbortController();
+  assert.equal(await client.fetchDailyChallengeAudioUrl({ id: 'word' }, controller.signal), 'https://audio.test/clip.mp3');
+  assert.equal(client.requests[0].signal, controller.signal);
+});
+
 test('real preview submits the recording and retry context to an isolated evaluation endpoint', async () => {
   const client = api();
   const previous = { status: 'retry', feedback_en: 'Try a complete sentence' };

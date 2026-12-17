@@ -7,21 +7,21 @@ import { theme } from '@/src/theme/theme';
 
 import { AppText } from './AppText';
 
-export function LanguageToggle() {
+export function LanguageToggle({ compact = false }: { compact?: boolean } = {}) {
   const { uiLanguage, setUiLanguage } = useUiLanguage();
   const toggleLabel = uiLanguage === 'th' ? 'EN' : 'TH';
 
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, compact && styles.compactWrap]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={uiLanguage === 'th' ? 'Switch language to English' : 'เปลี่ยนภาษาเป็นไทย'}
         onPress={() => setUiLanguage(uiLanguage === 'th' ? 'en' : 'th')}
-        style={styles.languagePill}>
+        style={[styles.languagePill, compact && styles.compactPill]}>
         <AppText
           language="en"
           variant="caption"
-          style={styles.languagePillText}>
+          style={[styles.languagePillText, compact && styles.compactText]}>
           {toggleLabel}
         </AppText>
       </Pressable>
@@ -30,6 +30,9 @@ export function LanguageToggle() {
 }
 
 const styles = StyleSheet.create({
+  compactWrap: { width: 52 },
+  compactPill: { width: 52, height: 26 },
+  compactText: { fontSize: 10.5 },
   wrap: {
     width: 60,
     height: 44,

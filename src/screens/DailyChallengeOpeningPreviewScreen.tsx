@@ -38,6 +38,9 @@ export function DailyChallengeOpeningPreviewScreen({ preview = true }: { preview
   const stage = currentLevel === null ? null : currentLevel <= 4 ? 'Beginner' : currentLevel <= 8 ? 'Intermediate' : currentLevel <= 12 ? 'Advanced' : 'Expert';
   const stageTh = stage === 'Beginner' ? 'ระดับเริ่มต้น' : stage === 'Intermediate' ? 'ระดับกลาง' : stage === 'Advanced' ? 'ระดับสูง' : stage === 'Expert' ? 'ระดับเชี่ยวชาญ' : null;
   const heroWidth = Math.min(width - 48, 420);
+  // Keep the copy inside the illustration's clear area as the hero narrows.
+  // 354pt is the available hero width on the iPhone 17 Pro layout.
+  const descriptionScale = Math.min(1, heroWidth / 354);
 
   useFocusEffect(useCallback(() => {
     let active = true;
@@ -73,7 +76,13 @@ export function DailyChallengeOpeningPreviewScreen({ preview = true }: { preview
             <Svg width={Math.min(heroWidth - 42, 320)} height={19} viewBox="0 0 360 19" style={styles.titleUnderline} accessibilityElementsHidden>
               <Path d="M1 15 C48 3 114 3 179 5 C248 7 318 12 359 17 C294 13 226 11 161 11 C92 10 37 13 1 17 Z" fill={BLUE} />
             </Svg>
-            <AppText language={uiLanguage} variant="body" style={styles.description}>
+            <AppText language={uiLanguage} variant="body" numberOfLines={3} adjustsFontSizeToFit minimumFontScale={0.75}
+              style={[styles.description, {
+                top: 73 * descriptionScale,
+                fontSize: 17 * descriptionScale,
+                lineHeight: 26 * descriptionScale,
+                height: 78 * descriptionScale,
+              }]}>
               {isThai ? 'ฝึกภาษาอังกฤษสั้น ๆ 5 ข้อ เพื่อพัฒนาทักษะของคุณ!' : 'A quick 5-question practice to keep your English sharp!'}
             </AppText>
             <Image source={challengeHeader} resizeMode="contain" style={styles.heroImage} />

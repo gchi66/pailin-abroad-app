@@ -4,6 +4,7 @@ import { Image, ScrollView, StyleSheet, View } from 'react-native';
 import pailin from '@/assets/images/daily-challenge/challenge-question-pailin-2.webp';
 import { LessonSnippetAudioButton } from '@/src/components/lesson/LessonSnippetAudioButton';
 import { type DailyChallengeGrammarItem } from '@/src/api/daily-challenge';
+import { extractChallengeThaiTranslation } from '@/src/lib/daily-challenge-localization';
 import { env } from '@/src/config/env';
 import { PracticeJudgmentButtons, PracticeSectionLabel, PracticeSurface, SentenceTransformExampleDisclosure, practiceColors, practicePresentation } from '@/src/components/practice/PracticeExerciseUI';
 import { AppText } from '@/src/components/ui/AppText';
@@ -26,10 +27,8 @@ const lessonImageUrl = (value: string) => {
   return env.supabaseUrl ? `${env.supabaseUrl.replace(/\/+$/, '')}${LESSON_IMAGE_PATH}${filename}` : raw;
 };
 
-const cleanPrompt = (value: string) => value.replace(PROMPT_IMAGE_RE, '').trim();
-
 export function DailyChallengeGrammarQuestion({
-  item, answer, onChange, disabled, language, needsRewrite, correct, audioPlaying, onAudio,
+  item, answer, onChange, disabled, language, needsRewrite, correct, correctOption, audioPlaying, audioLoading = false, onAudio,
 }: {
   item: DailyChallengeGrammarItem;
   answer: GrammarAnswer;
@@ -38,12 +37,14 @@ export function DailyChallengeGrammarQuestion({
   language: 'en' | 'th';
   needsRewrite: boolean;
   correct?: boolean;
+  correctOption?: string | null;
   audioPlaying: boolean;
+  audioLoading?: boolean;
   onAudio: () => void;
 }) {
   const type = item.exercise_type;
   const stem = item.content.stem || item.content.text || '';
-  const thaiStem = item.content_th?.stem || item.content_th?.text;
+  const thaiStem = extractChallengeThaiTranslation(item.content_th?.stem || item.content_th?.text);
   const isJudgment = type === 'sentence_transform' && /correct.*incorrect|incorrect.*correct/i.test(item.display_type);
   const selected = typeof answer === 'string' ? answer : '';
   const blankParts = stem.split(/(_{2,})/);
@@ -59,11 +60,14 @@ export function DailyChallengeGrammarQuestion({
     if (!key || promptImages.has(key)) continue;
     promptImages.set(key, { image_key: key, url: lessonImageUrl(key), alt_text: match[2]?.trim() || '' });
   }
-  const instruction = language === 'th' && item.prompt_th ? item.prompt_th : item.prompt;
-  const sectionLabel = language === 'th' && item.display_type_th ? item.display_type_th : item.display_type;
-  const promptText = cleanPrompt(instruction);
-  const normalizeLabel = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  const showInstruction = Boolean(promptText) && normalizeLabel(promptText) !== normalizeLabel(sectionLabel);
+  // Match the focused lesson and Exercise Bank headers; no extra instruction row.
+  const th = language === 'th';
+  const sectionLabel = type === 'multiple_choice' ? (th ? 'เลือกคำตอบ' : 'CHOOSE THE ANSWER')
+    : isJudgment ? (needsRewrite ? (th ? 'แก้ไขประโยค' : 'FIX IT!') : (th ? 'ประโยคนี้ถูกต้องไหม' : 'IS THIS CORRECT?'))
+    : type === 'fill_blank' ? (th ? 'เติมคำในช่องว่าง' : 'FILL IN THE BLANK')
+    : type === 'sentence_transform' ? (th ? 'เขียนประโยคใหม่' : 'REWRITE THIS')
+    : (th ? 'ตอบคำถาม' : 'RESPOND TO THE PROMPT');
+  const sectionIcon = type === 'multiple_choice' ? '◎' : isJudgment ? '⌘' : type === 'fill_blank' ? '🧩' : '✎';
   const questionImageUrl = item.content.image_url ? lessonImageUrl(item.content.image_url) : null;
   const audioOnly = type === 'fill_blank' && Boolean(item.content.audio_key) && !stem.trim() && !questionImageUrl;
   const minBlankLength = Math.max(1, item.content.blanks?.[0]?.min_len ?? 5);
@@ -71,7 +75,7 @@ export function DailyChallengeGrammarQuestion({
   const audioBlankWidth = Math.round(Math.max(14.5 * 4.2, Math.min(220, (minBlankLength + 1) * 14.5 * 0.56 + 24)));
   const audioRow = item.content.audio_key ? <LessonSnippetAudioButton size={44} hitSlop={8}
     accessibilityLabel={language === 'th' ? audioPlaying ? 'หยุดเสียงแบบฝึกหัด' : 'เล่นเสียงแบบฝึกหัด' : audioPlaying ? 'Pause practice audio' : 'Play practice audio'}
-    isPlaying={audioPlaying} onPress={onAudio} /> : null;
+    isLoading={audioLoading} disabled={audioLoading} isPlaying={audioPlaying} onPress={onAudio} /> : null;
 
 
   return (
@@ -82,9 +86,8 @@ export function DailyChallengeGrammarQuestion({
             accessibilityLabel={image.alt_text || (language === 'th' ? 'ภาพประกอบคำถาม' : 'Question image')} />
         </View>
       ))}
-      {showInstruction ? <AppText language={language} variant="body" style={styles.instruction}>{promptText}</AppText> : null}
       <View style={styles.questionTop}>
-        <View style={styles.sectionLabel}><PracticeSectionLabel icon="◎" label={sectionLabel} language={language} /></View>
+        <View style={styles.sectionLabel}><PracticeSectionLabel icon={sectionIcon} label={sectionLabel} language={language} /></View>
         <Image source={pailin} style={styles.pailin} resizeMode="contain" />
       </View>
       {audioOnly ? (
@@ -107,13 +110,14 @@ export function DailyChallengeGrammarQuestion({
             ) : <AppText key={index} language="en" variant="body" style={styles.stem}>{part}</AppText>)}
             {!/_{2,}/.test(stem) ? <ScriptAwareTextInput accessibilityLabel={language === 'th' ? 'พิมพ์คำตอบ' : 'Type answer'} value={selected} onChangeText={onChange} editable={!disabled} autoCapitalize="none" autoCorrect={false} style={styles.blankInput} /> : null}
           </View>
-          {language === 'th' && thaiStem ? <AppText language="th" variant="body" style={styles.translation}>{thaiStem}</AppText> : null}
+          {language === 'th' && thaiStem && thaiStem !== stem.trim() ? <AppText language="th" variant="body" style={styles.translation}>{thaiStem}</AppText> : null}
         </PracticeSurface>
       ) : (
         <PracticeSurface style={styles.questionSurface}>
           {questionImageUrl ? <Image source={{ uri: questionImageUrl }} style={styles.questionImage} resizeMode="contain" /> : null}
-          <AppText language="en" variant="body" style={styles.stem}>{stem}</AppText>
-          {language === 'th' && thaiStem ? <AppText language="th" variant="body" style={styles.translation}>{thaiStem}</AppText> : null}
+          {audioRow}
+          {stem.trim() ? <AppText language="en" variant="body" style={styles.stem}>{stem}</AppText> : null}
+          {language === 'th' && thaiStem && thaiStem !== stem.trim() ? <AppText language="th" variant="body" style={styles.translation}>{thaiStem}</AppText> : null}
         </PracticeSurface>
       )}
 
@@ -121,12 +125,14 @@ export function DailyChallengeGrammarQuestion({
         <View style={styles.options}>
           {(item.content.options || []).map((option) => {
             const active = selected === option.label;
+            const isCorrectOption = correctOption === option.label;
+            const translation = extractChallengeThaiTranslation(item.content_th?.options?.find((candidate) => candidate.label === option.label)?.text);
             return (
               <Pressable key={option.label} accessibilityRole="radio" accessibilityState={{ checked: active, disabled }} disabled={disabled} onPress={() => onChange(option.label)}
-                style={[styles.option, active && (disabled ? correct ? styles.correctOption : styles.wrongOption : styles.selectedOption)]}>
+                style={[styles.option, active && !disabled && styles.selectedOption, disabled && isCorrectOption && styles.correctOption, disabled && active && correct === false && !isCorrectOption && styles.wrongOption]}>
                 <AppText language="en" variant="body" style={styles.optionText}>{option.text}</AppText>
-                {language === 'th' && item.content_th?.options?.find((candidate) => candidate.label === option.label)?.text ? (
-                  <AppText language="th" variant="body" style={styles.optionTranslation}>{item.content_th.options.find((candidate) => candidate.label === option.label)?.text}</AppText>
+                {language === 'th' && translation && translation !== option.text.trim() ? (
+                  <AppText language="th" variant="body" style={styles.optionTranslation}>{translation}</AppText>
                 ) : null}
               </Pressable>
             );
@@ -197,8 +203,7 @@ export function DailyChallengeGrammarQuestion({
 
 const styles = StyleSheet.create({
   scroll: { flex: 1, marginHorizontal: -8 },
-  content: { flexGrow: 1, paddingHorizontal: 8, paddingTop: 64, paddingBottom: 30 },
-  instruction: { fontSize: 14, lineHeight: 21, fontWeight: '700', minHeight: 35 },
+  content: { flexGrow: 1, paddingHorizontal: 8, paddingTop: 36, paddingBottom: 30 },
   promptImageWrap: { width: '100%', alignItems: 'center', marginBottom: 16 },
   promptImage: { width: '100%', maxWidth: 320, height: 220 },
   questionTop: { height: 72, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
@@ -207,7 +212,7 @@ const styles = StyleSheet.create({
   questionSurface: { minHeight: 70, backgroundColor: '#D9F4FF', paddingHorizontal: 16, paddingVertical: 16, justifyContent: 'center' },
   questionImage: { width: '100%', height: 140 },
   stem: { ...practicePresentation.prompt, fontSize: 20, lineHeight: 29 },
-  translation: { ...practicePresentation.translation, marginTop: 6 },
+  translation: { ...practicePresentation.translation, marginTop: practicePresentation.multipleChoiceTranslationGap },
   lessonFillBlankSurface: { backgroundColor: practiceColors.question, justifyContent: 'flex-start' },
   lessonFillBlankContent: { flexDirection: 'row', alignItems: 'center', paddingLeft: 4, paddingRight: theme.spacing.sm, gap: 12 },
   lessonBlankShell: { height: 40, minHeight: 40, maxWidth: '100%', flexShrink: 1, borderWidth: 1.1, borderColor: '#000000', borderRadius: 12, paddingHorizontal: theme.spacing.sm, backgroundColor: theme.colors.surface, justifyContent: 'center' },

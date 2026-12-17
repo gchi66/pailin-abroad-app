@@ -117,7 +117,11 @@ export function PracticeSectionLabel({
 
   return (
     <View style={styles.sectionLabelRow}>
-      <AppText language="en" style={styles.sectionLabelIcon}>{icon}</AppText>
+      {icon === '◎' ? (
+        <MaterialIcons name="adjust" size={19} color="#000000" />
+      ) : (
+        <AppText language="en" style={styles.sectionLabelIcon}>{icon}</AppText>
+      )}
       <AppText language={language} variant="caption" style={styles.sectionLabelText}>{displayLabel}</AppText>
     </View>
   );
@@ -457,6 +461,8 @@ export function PracticeAnswerFooter({
   onSkip?: () => void;
   review?: {
     answer: string;
+    language?: PracticeLanguage;
+    translation?: string;
     expanded: boolean;
     hideLabel: string;
     onToggle: () => void;
@@ -510,7 +516,10 @@ export function PracticeAnswerFooter({
                 </Pressable>
                 {review.expanded ? (
                   <DisclosureContent>
-                    <AppText language={language} variant="caption" style={styles.reviewAnswer}>{review.answer}</AppText>
+                    <AppText language={review.language ?? language} variant="caption" style={styles.reviewAnswer}>{review.answer}</AppText>
+                    {language === 'th' && review.translation ? (
+                      <AppText language="th" variant="caption" style={styles.feedbackText}>{review.translation}</AppText>
+                    ) : null}
                   </DisclosureContent>
                 ) : null}
               </View>
@@ -571,7 +580,7 @@ const styles = StyleSheet.create({
   imageSurface: { backgroundColor: fillBlankColors.example },
   sectionLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, marginBottom: -8 },
   sectionLabelIcon: {
-    color: fillBlankColors.text,
+    color: '#000000',
     width: 19,
     fontSize: 15,
     lineHeight: 21,

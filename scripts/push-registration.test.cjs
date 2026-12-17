@@ -30,6 +30,7 @@ function setup({ platform = 'android', environment = 'standalone', granted = tru
   };
   const constants = { executionEnvironment: environment, expoConfig: { extra: { eas: { projectId } } } };
   const modules = {
+    '@/src/lib/push-device-sync': { syncPushDevice: async () => undefined },
     '@react-native-async-storage/async-storage': { __esModule: true, default: { async setItem(key, value) { storage.push([key, JSON.parse(value)]); } } },
     'expo-constants': { __esModule: true, default: constants },
     'expo-notifications': notifications,

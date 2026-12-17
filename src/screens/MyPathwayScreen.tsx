@@ -114,6 +114,7 @@ function LessonCopy({ title, focus, language }: LessonCopyProps) {
 
 const getCopy = (uiLanguage: UiLanguage) => uiLanguage === 'th' ? {
   welcomeBack: 'ยินดีต้อนรับกลับมา',
+  firstWelcome: 'ยินดีต้อนรับ',
   welcome: 'ยินดีต้อนรับ!',
   welcomeTo: 'ยินดีต้อนรับสู่',
   guestWelcome: 'เส้นทางการเรียนของคุณ',
@@ -148,6 +149,7 @@ const getCopy = (uiLanguage: UiLanguage) => uiLanguage === 'th' ? {
   practiceBody: 'ฝึกฝนสิ่งที่คุณได้เรียนรู้!',
 } : {
   welcomeBack: 'Welcome back',
+  firstWelcome: 'Welcome',
   welcome: 'Welcome!',
   welcomeTo: 'Welcome to',
   guestWelcome: 'Your learning pathway',
@@ -276,7 +278,8 @@ const renderStatLabel = (label: string, uiLanguage: UiLanguage) => {
   ));
 };
 
-const getNoNameWelcomeSeenKey = (userId: string) => `pailin-abroad.no-name-welcome-seen.${userId}`;
+// Keep the existing key so accounts that saw the unnamed welcome retain their history.
+const getPathwayWelcomeSeenKey = (userId: string) => `pailin-abroad.no-name-welcome-seen.${userId}`;
 
 const getProgressContext = (
   pathwayRows: PathwayLessonRow[],
@@ -351,8 +354,10 @@ export function MyPathwayScreen({ deferLoadingState = false, onReady }: MyPathwa
     '';
   const firstName = showGuestUi ? copy.guestWelcome : getFirstName(displayName);
   const hasDisplayName = Boolean(firstName);
-  const [hasSeenNoNameWelcome, setHasSeenNoNameWelcome] = React.useState(false);
-  const shouldShowFirstNoNameWelcome = !showGuestUi && !hasDisplayName && !hasSeenNoNameWelcome;
+  const [welcomeVisit, setWelcomeVisit] = useState<{ userId: string; hasSeen: boolean } | null>(null);
+  const isWelcomeLoading = Boolean(user?.id) && !showGuestUi && welcomeVisit?.userId !== user?.id;
+  const hasSeenPathwayWelcome = welcomeVisit?.userId === user?.id && welcomeVisit?.hasSeen === true;
+  const shouldShowFirstNoNameWelcome = !showGuestUi && !hasDisplayName && !hasSeenPathwayWelcome;
   const metadataAvatar = typeof user?.user_metadata?.avatar_image === 'string' ? user.user_metadata.avatar_image : null;
   const avatarSource = resolveAvatarSource(profile?.avatar_image || metadataAvatar);
   const isPailinAccount = user?.email?.trim().toLowerCase() === 'pailinabroad@gmail.com';
@@ -389,42 +394,38 @@ export function MyPathwayScreen({ deferLoadingState = false, onReady }: MyPathwa
   useEffect(() => {
     let isMounted = true;
 
-    const loadNoNameWelcomeState = async () => {
-      if (!user?.id || showGuestUi || hasDisplayName) {
-        if (isMounted) {
-          setHasSeenNoNameWelcome(true);
-        }
-        return;
-      }
+    const userId = user?.id;
+    const loadWelcomeState = async () => {
+      if (!userId || showGuestUi) return;
 
       try {
-        const storedValue = await AsyncStorage.getItem(getNoNameWelcomeSeenKey(user.id));
+        const storedValue = await AsyncStorage.getItem(getPathwayWelcomeSeenKey(userId));
         if (isMounted) {
-          setHasSeenNoNameWelcome(storedValue === 'true');
+          setWelcomeVisit({ userId, hasSeen: storedValue === 'true' });
         }
       } catch {
         if (isMounted) {
-          setHasSeenNoNameWelcome(true);
+          setWelcomeVisit({ userId, hasSeen: false });
         }
       }
     };
 
-    void loadNoNameWelcomeState();
+    void loadWelcomeState();
 
     return () => {
       isMounted = false;
     };
-  }, [hasDisplayName, showGuestUi, user?.id]);
+  }, [showGuestUi, user?.id]);
+
+  const isPathwayLoading = isLoading || isCompletedProgressLoading || isLessonEngagementsLoading || isLessonIndexLoading || isStatsLoading || isWelcomeLoading;
 
   useEffect(() => {
-    if (!shouldShowFirstNoNameWelcome || !user?.id) {
+    if (showGuestUi || hasSeenPathwayWelcome || isPathwayLoading || !user?.id) {
       return;
     }
 
-    void AsyncStorage.setItem(getNoNameWelcomeSeenKey(user.id), 'true').catch(() => { });
-  }, [shouldShowFirstNoNameWelcome, user?.id]);
-
-  const isPathwayLoading = isLoading || isCompletedProgressLoading || isLessonEngagementsLoading || isLessonIndexLoading || isStatsLoading;
+    void AsyncStorage.setItem(getPathwayWelcomeSeenKey(user.id), 'true').catch(() => { });
+  }, [hasSeenPathwayWelcome, isPathwayLoading, showGuestUi, user?.id]);
 
   useEffect(() => {
     if (!isPathwayLoading) {
@@ -536,7 +537,7 @@ export function MyPathwayScreen({ deferLoadingState = false, onReady }: MyPathwa
                               language={uiLanguage}
                               variant="title"
                               style={styles.headerReturningGreeting}>
-                              {`${copy.welcomeBack},`}
+                              {`${hasSeenPathwayWelcome ? copy.welcomeBack : copy.firstWelcome},`}
                             </AppText>
                             <AppText language={uiLanguage} variant="title" style={styles.headerReturningGreeting}>
                               {`${firstName}!`}

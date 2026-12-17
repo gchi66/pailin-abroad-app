@@ -36,7 +36,9 @@ export function DailyChallengeCompletionLayout({ score, language, onClose, child
       <View accessibilityRole="image" accessibilityLabel={th ? 'ภาพประกอบผลชาเลนจ์' : 'Challenge result illustration'} style={[s.banner, { aspectRatio: bannerFrameRatio }]}>
         <Image source={bannerImage} resizeMode={bannerExtraHeight > 0 ? 'cover' : 'contain'} style={s.bannerImage} accessible={false} />
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel={th ? 'ไปยังเส้นทางการเรียนของฉัน' : 'Go to My Pathway'} hitSlop={8} onPress={onClose} style={s.close}><MaterialIcons name="close" size={25} color={theme.colors.text} /></Pressable>
+      <View style={s.headerActions}>
+        <Pressable accessibilityRole="button" accessibilityLabel={th ? 'ไปยังเส้นทางการเรียนของฉัน' : 'Go to My Pathway'} hitSlop={8} onPress={onClose} style={s.close}><MaterialIcons name="close" size={25} color={theme.colors.text} /></Pressable>
+      </View>
       <View style={s.panel}><View style={[s.content, { paddingBottom: Math.max(insets.bottom + 12, 24) }]}>
         <AppText language={language} style={s.headline}>{headline}</AppText>
         <View style={s.scoreWrap} accessible accessibilityLabel={th ? `ได้ ${score} จาก 5 คะแนน` : `${score} out of 5`}>
@@ -57,7 +59,8 @@ const s = StyleSheet.create({
   scrollContent: { flexGrow: 1, backgroundColor: '#B79BE5' },
   banner: { width: '100%', flexShrink: 0, overflow: 'hidden', backgroundColor: '#B79BE5' },
   bannerImage: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
-  close: { position: 'absolute', top: 12, right: 16, width: 40, height: 40, zIndex: 2, alignItems: 'center', justifyContent: 'center' },
+  headerActions: { position: 'absolute', top: 12, right: 16, zIndex: 2, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  close: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   panel: { flexGrow: 1, borderWidth: 1, borderColor: '#1E1E1E', marginTop: -24, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#FFFFFF', paddingTop: 24 },
   content: { flexGrow: 1, width: '100%', maxWidth: 560, alignSelf: 'center', alignItems: 'center', paddingHorizontal: 20 },
   headline: { fontSize: 25, lineHeight: 32, fontWeight: '700', textAlign: 'center' },

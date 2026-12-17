@@ -37,7 +37,7 @@ export type DailyChallengeSpeakingItem = {
   instructional_attempt_number?: number; unclear_audio_count?: number; previous_evaluation?: Partial<SpeakingEvaluation> | null; last_evaluation?: Partial<SpeakingEvaluation> | null;
 };
 export type DailyChallengeItem = DailyChallengeVocabItem | DailyChallengeGrammarItem | DailyChallengeSpeakingItem;
-export type DailyChallengeAnswer = { item_id: string; selected_option?: string | null; is_correct?: boolean; correct_option?: string; user_answer?: unknown; requires_rewrite?: boolean; requires_retry?: boolean; retry_allowed?: boolean; feedback_en?: string; feedback_th?: string; review_answer?: string; evaluation?: Partial<SpeakingEvaluation> };
+export type DailyChallengeAnswer = { item_id: string; selected_option?: string | null; is_correct?: boolean; correct_option?: string; user_answer?: unknown; requires_rewrite?: boolean; requires_retry?: boolean; retry_allowed?: boolean; feedback_en?: string; feedback_th?: string; review_answer?: string; review_answer_th?: string; evaluation?: Partial<SpeakingEvaluation> };
 export type DailyChallengeSpeakingRetry = { retry_recording: true; evaluation: Partial<SpeakingEvaluation>; instructional_attempt_number?: number; unclear_audio_count?: number; previous_evaluation?: Partial<SpeakingEvaluation> | null; retry_allowed?: boolean; unclear_audio_limit_reached?: boolean };
 export type DailyChallengeSession = {
   session_id: string;
@@ -142,11 +142,12 @@ export async function evaluateDailyChallengePreviewSpeakingItem(itemId: string, 
   return previewSpeakingRequest('speaking-evaluate', body);
 }
 
-export async function fetchDailyChallengeAudioUrl(item: DailyChallengeVocabItem | DailyChallengeGrammarItem): Promise<string> {
+export async function fetchDailyChallengeAudioUrl(item: DailyChallengeVocabItem | DailyChallengeGrammarItem, signal?: AbortSignal): Promise<string> {
   const { data, error } = await supabase.auth.getSession();
   if (error || !data.session?.access_token) throw new Error('Sign in to play Prepare audio.');
   if (!env.apiBaseUrl) throw new Error('Daily Challenge API is not configured.');
   const response = await fetch(`${env.apiBaseUrl.replace(/\/+$/, '')}/api/daily-challenge/items/${encodeURIComponent(item.id)}/audio-url`, {
+    signal,
     headers: { Authorization: `Bearer ${data.session.access_token}`, Accept: 'application/json' },
   });
   const payload = await response.json().catch(() => null);

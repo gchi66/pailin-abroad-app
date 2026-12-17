@@ -38,7 +38,7 @@ function headerImageUrl(raw: string | null) {
 }
 
 export default function LessonPreviewScreen() {
-  const params = useLocalSearchParams<{ id: string; libraryRoute?: string; started?: string }>();
+  const params = useLocalSearchParams<{ id: string; libraryRoute?: string; started?: string; returnTo?: string }>();
   const router = useRouter();
   const { uiLanguage } = useUiLanguage();
   const { hasAccount, hasMembership } = useAppSession();
@@ -130,6 +130,8 @@ export default function LessonPreviewScreen() {
       if (!finished) { closing.current = false; return; }
       if (action) {
         action();
+      } else if (params.returnTo === 'pathway') {
+        router.replace('/(tabs)');
       } else {
         // The library is still mounted; don't scroll the tapped card to the top on dismissal.
         clearLessonLibraryAnchor();
@@ -137,7 +139,7 @@ export default function LessonPreviewScreen() {
         else router.replace(libraryRoute === 'free-library' ? '/(tabs)/lessons/free-library' : '/(tabs)/lessons/library');
       }
     });
-  }, [height, libraryRoute, router, translateY]);
+  }, [height, libraryRoute, params.returnTo, router, translateY]);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { leave(); return true; });

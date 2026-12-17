@@ -101,6 +101,7 @@ export function DailyChallengeSpeakingQuestion({ item, language, onSubmit, simul
   }, [playbackGate]);
   const th = language === 'th';
   const tr = (en: string, thai: string) => th ? thai : en;
+  const cannotRecordLabel = tr("I can’t record right now", 'ตอนนี้ฉันบันทึกเสียงไม่ได้');
   const recorder = useAudioRecorder(OPTIONS);
   const recorderState = useAudioRecorderState(recorder, 200);
   const [phase, setPhase] = useState<'prompt' | 'recording' | 'review'>('prompt');
@@ -344,11 +345,11 @@ export function DailyChallengeSpeakingQuestion({ item, language, onSubmit, simul
         {(answer?.evaluation?.displayed_issues?.length ? answer.evaluation.displayed_issues.map((issue) => th ? issue.description_th || issue.description_en : issue.description_en) : [th ? answer?.feedback_th || answer?.feedback_en : answer?.feedback_en]).filter(Boolean).map((message, index) => <AppText key={`${index}-${message}`} language={language} variant="caption" style={styles.feedbackText}>{message}</AppText>)}
       </View></View>
       <Pressable accessibilityRole="button" accessibilityLabel={retryAllowed ? 'Record another attempt' : unclearLimitReached ? 'Skip speaking question' : 'Continue'} disabled={transitioning || replacing} onPress={() => { if (retryAllowed) void start(); else if (unclearLimitReached) void replaceSpeaking(); else onContinue(); }} style={[styles.continueButton, isCorrect ? styles.continueCorrect : styles.continueIncorrect]}><AppText language={language} variant="caption" style={styles.continueLabel}>{unclearLimitReached ? tr('SKIP QUESTION', 'ข้ามคำถาม') : retryAllowed ? isUnclear ? tr('RECORD AGAIN', 'บันทึกใหม่') : tr('TRY AGAIN', 'ลองอีกครั้ง') : tr('CONTINUE', 'ไปต่อ')}</AppText></Pressable>
-      {retryAllowed ? <Pressable accessibilityRole="button" disabled={transitioning || replacing} onPress={() => void replaceSpeaking()} style={styles.cannotSpeakButton}><AppText language={language} variant="caption" style={styles.cannotSpeakText}>{tr('SKIP', 'ข้าม')}</AppText></Pressable> : null}
+      {retryAllowed ? <Pressable accessibilityRole="button" disabled={transitioning || replacing} onPress={() => void replaceSpeaking()} style={styles.cannotSpeakButton}><AppText language={language} variant="caption" style={styles.cannotSpeakText}>{replacing ? tr('REPLACING QUESTION…', 'กำลังเปลี่ยนคำถาม…') : cannotRecordLabel}</AppText></Pressable> : null}
     </View> : <PracticeAnswerFooter
       disabled={phase !== 'review' || !recordedUri || Boolean(disabled) || transitioning}
       language={language} status="idle"
-      labels={{ check: simulated ? tr('SHOW TEST RESULT', 'ดูผลจำลอง') : tr('SUBMIT ANSWER', 'ส่งคำตอบ'), checking: tr('SUBMITTING…', 'กำลังส่ง…'), continue: tr('CONTINUE', 'ไปต่อ'), correct: tr('Correct!', 'ถูกต้อง!'), incorrect: tr('Try again', 'ลองอีกครั้ง'), clear: tr('TRY AGAIN', 'ลองอีกครั้ง'), skip: replacing ? tr('SKIPPING…', 'กำลังข้าม…') : tr('SKIP', 'ข้าม') }}
+      labels={{ check: simulated ? tr('SHOW TEST RESULT', 'ดูผลจำลอง') : tr('SUBMIT ANSWER', 'ส่งคำตอบ'), checking: tr('SUBMITTING…', 'กำลังส่ง…'), continue: tr('CONTINUE', 'ไปต่อ'), correct: tr('Correct!', 'ถูกต้อง!'), incorrect: tr('Try again', 'ลองอีกครั้ง'), clear: tr('TRY AGAIN', 'ลองอีกครั้ง'), skip: replacing ? tr('REPLACING QUESTION…', 'กำลังเปลี่ยนคำถาม…') : cannotRecordLabel }}
       onPrimary={() => void submit()} onSkip={() => void replaceSpeaking()}
       style={{ paddingBottom: Math.max(10, bottomInset + 6) }}
     />}
@@ -369,7 +370,7 @@ const styles = StyleSheet.create({
   coachRow: { zIndex: 0, minHeight: 106, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', gap: 8, paddingLeft: 20, marginTop: 12, transform: [{ translateY: 26 }] },
   coachRowConversation: { left: 12 },
   coachImage: { width: 150, height: 130 },
-  coachText: { marginLeft: -42, fontSize: 16, lineHeight: 22, fontWeight: '600' },
+  coachText: { marginLeft: -24, flexShrink: 1, fontSize: 16, lineHeight: 22, fontWeight: '600' },
   coachTextCorrect: { color: '#84B53C' }, coachTextIncorrect: { color: '#F65555' },
   promptCard: { zIndex: 1, width: '100%', minHeight: 142, borderWidth: theme.borderWidths.primaryCard, borderColor: theme.colors.border, borderRadius: 10, backgroundColor: theme.colors.surface, paddingHorizontal: 18, paddingTop: 20, paddingBottom: 14, alignItems: 'center', boxShadow: `4px 4px 0px ${theme.colors.border}` },
   pronunciationEnglish: { fontSize: 19, lineHeight: 27, fontWeight: '700', textAlign: 'center' },
@@ -415,7 +416,7 @@ const styles = StyleSheet.create({
   learnerCard: { width: '100%', minHeight: 65, marginTop: 18, borderWidth: 1, borderRadius: 9, paddingHorizontal: 14, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 10 },
   learnerCardCorrect: { borderColor: practiceColors.correctButton, backgroundColor: practiceColors.correctPanel }, learnerCardIncorrect: { borderColor: practiceColors.incorrectButton, backgroundColor: practiceColors.incorrectPanel },
   learnerPlayIcon: { width: 38, height: 38 }, learnerCopy: { flex: 1, gap: 2 }, learnerTitle: { fontSize: 12, lineHeight: 17, fontWeight: '700' }, learnerTranscript: { color: '#555', fontSize: 12, lineHeight: 18 },
-  cannotSpeakButton: { alignSelf: 'center', marginTop: 'auto', paddingVertical: 16, paddingHorizontal: 12 }, cannotSpeakText: { color: '#666', fontSize: 11, lineHeight: 15, textDecorationLine: 'underline' },
+  cannotSpeakButton: { alignSelf: 'center', paddingVertical: 2, paddingHorizontal: 12 }, cannotSpeakText: { color: '#5E5E5E', fontSize: 10, lineHeight: 14, textDecorationLine: 'underline' },
   resultFooter: { width: '100%', borderWidth: 1.5, borderBottomWidth: 0, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 16, paddingTop: 14, gap: 12 },
   resultFooterCorrect: { borderColor: practiceColors.correctButton, backgroundColor: practiceColors.correctPanel }, resultFooterIncorrect: { borderColor: practiceColors.incorrectButton, backgroundColor: practiceColors.incorrectPanel },
   feedbackDetail: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 12 }, feedbackStars: { width: 42, height: 42 }, feedbackCopy: { flex: 1, gap: 3 }, feedbackText: { fontSize: 12, lineHeight: 18 },

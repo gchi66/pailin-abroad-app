@@ -14,6 +14,7 @@ import {
 } from '@/src/lib/daily-reminder';
 import { queueLessonLibraryPreview } from '@/src/lib/lesson-library-selection';
 import { registerForPushNotifications } from '@/src/lib/push-registration';
+import { flushPendingPushDeactivation, setPushNotificationLanguage } from '@/src/lib/push-device-sync';
 
 Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
@@ -82,6 +83,11 @@ export function DailyReminderManager() {
   }, [hasMembership, reminderLesson, uiLanguage]);
 
   useEffect(() => {
+    setPushNotificationLanguage(uiLanguage);
+    if (!isLoading) refreshPushRegistration();
+  }, [uiLanguage, isLoading, user?.id]);
+
+  useEffect(() => {
     const openNotification = (response: Notifications.NotificationResponse) => {
       const data = response.notification.request.content.data;
       const destination = data?.destination;
@@ -132,6 +138,9 @@ export function DailyReminderManager() {
     const pushTokenSubscription = Notifications.addPushTokenListener(refreshPushRegistration);
 
     const refreshReminder = () => {
+      void flushPendingPushDeactivation().catch(() => {
+        console.warn('[push-registration] logout cleanup pending');
+      });
       refreshPushRegistration();
       void scheduleDailyReminder(languageRef.current, lessonRef.current).catch((error) => {
         console.warn('[daily-reminder] failed to refresh reminder', error);

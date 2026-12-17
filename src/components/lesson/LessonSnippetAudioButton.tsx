@@ -1,6 +1,6 @@
 import React from 'react';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { Image, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import { ActivityIndicator, Image, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { AppText } from '@/src/components/ui/AppText';
 import { theme } from '@/src/theme/theme';
 import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
@@ -68,7 +68,7 @@ export function LessonSnippetAudioButton({
         tapFeedback && (pressed || showTapFeedback) && !disabled ? styles.buttonTapFeedback : null,
         style,
       ]}>
-      {appearance === 'plain' ? (
+      {isLoading ? <ActivityIndicator size="small" color={theme.colors.text} /> : appearance === 'plain' ? (
         <MaterialIcons name={isPlaying ? 'pause' : 'play-arrow'} size={size} color="#91CAFF" />
       ) : (
         <Image

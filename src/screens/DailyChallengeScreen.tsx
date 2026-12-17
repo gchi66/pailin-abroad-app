@@ -1,8 +1,8 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
+import { createAudioPlayer } from 'expo-audio';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Image, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Line } from 'react-native-svg';
 
@@ -15,9 +15,10 @@ import { DAILY_SPEAKING_FILE, DailyChallengeSpeakingQuestion } from '@/src/compo
 import { SpeakingCoachLoader } from '@/src/components/speaking/SpeakingCoachLoader';
 import type { SpeakingEvaluation } from '@/src/types/speaking-coach';
 import { DailyChallengeCompletion } from '@/src/components/daily-challenge/DailyChallengeCompletion';
-import { PracticeAnswerFooter } from '@/src/components/practice/PracticeExerciseUI';
+import { PracticeAnswerFooter, PracticeSectionLabel } from '@/src/components/practice/PracticeExerciseUI';
 import { AppText } from '@/src/components/ui/AppText';
 import { Button } from '@/src/components/ui/Button';
+import { LanguageToggle } from '@/src/components/ui/LanguageToggle';
 import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
 import { ResponsivePageShell } from '@/src/components/ui/ResponsivePageShell';
 import { useAnswerFeedbackSound } from '@/src/hooks/use-answer-feedback-sound';
@@ -25,7 +26,7 @@ import { useUiLanguage } from '@/src/context/ui-language-context';
 import { posthog } from '@/src/config/posthog';
 import { DAILY_CHALLENGE_AUDIO_PREVIEW, fetchDailyChallengePreviewAudioUrl } from '@/src/lib/daily-challenge-audio-preview';
 import { PREVIEW_WORDS, previewItem, previewSession, previewAnswerSession, previewGrammarAnswer, previewVocabulary, previewSpeaking, previewCompletedStreak, previewJudgment } from '@/src/lib/daily-challenge-preview';
-import { waitForAudioLoaded } from '@/src/lib/audio-playback';
+import { createDailyChallengeAudio } from '@/src/lib/daily-challenge-audio';
 import { activatePlaybackAudioSession } from '@/src/lib/audio-session';
 import { setLessonLibrarySelection } from '@/src/lib/lesson-library-selection';
 import { theme } from '@/src/theme/theme';
@@ -35,6 +36,10 @@ const GREEN = '#B9E671';
 const RED = '#FF9C9C';
 export function DailyChallengeScreen({ preview = false, previewAudioOnly = false, previewInitialStreak = 7 }: { preview?: boolean; previewAudioOnly?: boolean; previewInitialStreak?: number }) {
   const router = useRouter();
+  const { width, fontScale } = useWindowDimensions();
+  const compactHeader = width < 402;
+  const stackedHeaderActions = width / Math.max(1, fontScale) < 375;
+  const headerTitleSize = Math.min(25, Math.max(23, 23 + (width - 360) / 21));
   const [previewToolsOpen, setPreviewToolsOpen] = useState(false);
   const [previewCaptureBusy, setPreviewCaptureBusy] = useState(false);
   const [previewNavigating, setPreviewNavigating] = useState(false);
@@ -65,11 +70,20 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [startRetryKey, setStartRetryKey] = useState(0);
-  const player = useRef<AudioPlayer | null>(null);
-  const audioSubscription = useRef<{ remove: () => void } | null>(null);
-  const audioRequestId = useRef(0);
-  const audioItemId = useRef<string | null>(null);
-  const audioFinished = useRef(false);
+  const [audioLoading, setAudioLoading] = useState(false);
+  const audio = useMemo(() => createDailyChallengeAudio({
+    createPlayer: source => createAudioPlayer(source, { updateInterval: 250, downloadFirst: true, keepAudioSessionActive: true }),
+    activate: activatePlaybackAudioSession,
+    onState: state => { setAudioLoading(state === 'loading'); setAudioPlaying(state === 'playing'); },
+  }), []);
+
+  useEffect(() => {
+    const item = shownItem;
+    if (item && (item.type === 'vocab' || (item.type === 'grammar' && item.content.audio_key))) {
+      audio.setSource(signal => preview ? fetchDailyChallengePreviewAudioUrl(item) : fetchDailyChallengeAudioUrl(item, signal));
+    } else audio.clear();
+    return () => audio.clear();
+  }, [audio, shownItem, preview, previewRun]);
   const capturedCompletionId = useRef<string | null>(null);
 
   useEffect(() => {
@@ -94,9 +108,7 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
   useEffect(() => {
     if (preview) {
       return () => {
-        audioRequestId.current += 1;
-        audioSubscription.current?.remove(); audioSubscription.current = null;
-        player.current?.remove(); player.current = null;
+        audio.clear();
       };
     }
     let active = true;
@@ -121,11 +133,9 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
     }).catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : 'Could not start the challenge.'); });
     return () => {
       active = false;
-      audioRequestId.current += 1;
-      audioSubscription.current?.remove(); audioSubscription.current = null;
-      player.current?.remove(); player.current = null;
+      audio.clear();
     };
-  }, [preview, startRetryKey]);
+  }, [audio, preview, startRetryKey]);
 
   const leave = () => router.replace(preview ? '/(tabs)/account/profile' : '/(tabs)');
   const handleClose = () => {
@@ -135,7 +145,7 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
     const timeLeft = minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
     Alert.alert(
       th ? 'ทำ Daily Challenge ต่อไหม?' : 'Finish your Daily Challenge?',
-      th ? `เหลือเวลา ${timeLeft} ก่อน 22:00 น. คุณกลับมาทำต่อได้` : `You have ${timeLeft} until 10 PM. Your progress will be saved.`,
+      th ? `เหลือเวลา ${timeLeft} ก่อนเที่ยงคืน คุณกลับมาทำต่อได้` : `You have ${timeLeft} until midnight. Your progress will be saved.`,
       [
         { text: th ? 'ทำต่อ' : 'Continue Daily Challenge', style: 'cancel' },
         { text: th ? 'ทำทีหลัง' : 'Finish Later', onPress: leave },
@@ -168,59 +178,18 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
   }, [realPreviewSpeakingType, realPreviewSpeakingKey, previewSpeakingSource, shownItem?.id]);
 
   const handleAudio = async () => {
-    if (!shownItem || (shownItem.type !== 'vocab' && shownItem.type !== 'grammar')) return;
-    const itemId = shownItem.id;
-    const requestId = ++audioRequestId.current;
-    if (audioPlaying) {
-      player.current?.pause();
-      setAudioPlaying(false);
-      return;
-    }
-    setAudioPlaying(true);
     try {
-      if (player.current && audioItemId.current === itemId && player.current.isLoaded) {
-        await activatePlaybackAudioSession();
-        if (audioRequestId.current !== requestId) return;
-        if (audioFinished.current) {
-          await player.current.seekTo(0);
-          audioFinished.current = false;
-        }
-        if (audioRequestId.current !== requestId) return;
-        player.current.play();
-        return;
-      }
-      audioSubscription.current?.remove(); audioSubscription.current = null;
-      player.current?.remove(); player.current = null;
-      audioItemId.current = itemId;
-      audioFinished.current = false;
-      const source = await (preview ? fetchDailyChallengePreviewAudioUrl(shownItem) : fetchDailyChallengeAudioUrl(shownItem));
-      if (audioRequestId.current !== requestId) return;
-      await activatePlaybackAudioSession();
-      if (audioRequestId.current !== requestId) return;
-      const nextPlayer = createAudioPlayer(source, { updateInterval: 250, downloadFirst: true, keepAudioSessionActive: true });
-      player.current = nextPlayer;
-      audioSubscription.current = nextPlayer.addListener('playbackStatusUpdate', (status) => {
-        if (player.current !== nextPlayer) return;
-        if (status.didJustFinish) {
-          audioFinished.current = true;
-          setAudioPlaying(false);
-        }
-      });
-      if (!await waitForAudioLoaded(nextPlayer, () => audioRequestId.current === requestId)) return;
-      await nextPlayer.seekTo(0);
-      if (audioRequestId.current !== requestId) return;
-      nextPlayer.play();
+      await audio.toggle();
     } catch (cause) {
-      if (audioRequestId.current === requestId) {
-        setAudioPlaying(false);
-        Alert.alert(th ? 'เล่นเสียงไม่ได้' : 'Audio unavailable', cause instanceof Error ? cause.message : '');
-      }
+      Alert.alert(th ? 'เล่นเสียงไม่ได้' : 'Audio unavailable', th
+        ? 'เสียงยังโหลดไม่สำเร็จ ตรวจสอบการเชื่อมต่อแล้วแตะเพื่อเล่นอีกครั้ง'
+        : cause instanceof Error ? cause.message : 'Check your connection and tap play to try again.');
     }
   };
 
   const handleCheckVocabulary = async () => {
     if (!shownItem || shownItem.type !== 'vocab' || !selected || answer || busy) return;
-    player.current?.pause(); setAudioPlaying(false);
+    audio.pause();
     const choice = selected;
     if (preview && session) {
       const correctOption = PREVIEW_WORDS[shownItem.position - 1].correct;
@@ -245,7 +214,7 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
 
   const handleGrammarSubmit = async () => {
     if (!shownItem || shownItem.type !== 'grammar' || answer || busy) return;
-    player.current?.pause(); setAudioPlaying(false);
+    audio.pause();
     setBusy(true);
     try {
       if (preview && session) {
@@ -267,12 +236,7 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
 
   const handleContinue = () => {
     if (!nextSession) return;
-    audioRequestId.current += 1;
-    audioSubscription.current?.remove(); audioSubscription.current = null;
-    player.current?.remove(); player.current = null;
-    audioItemId.current = null;
-    audioFinished.current = false;
-    setAudioPlaying(false);
+    audio.clear();
     setSession(nextSession);
     setShownItem(nextSession.current_item);
     setNextSession(null);
@@ -291,11 +255,7 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
     previewNavigation.current = true;
     setPreviewNavigating(true);
     try {
-      audioRequestId.current += 1;
-      player.current?.pause();
-      audioSubscription.current?.remove(); audioSubscription.current = null;
-      player.current?.remove(); player.current = null;
-      audioItemId.current = null; audioFinished.current = false;
+      audio.clear();
       await playAnswerFeedbackSound.stop();
       const value = previewSession();
       setSession(item ? { ...value, current_item: item } : { ...value, status: 'completed', current_item: null, completed_count: 5,
@@ -381,18 +341,23 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
   const position = shownItem?.position ?? Math.min((session?.completed_count ?? 0) + 1, 5);
   const progressPosition = answer ? nextSession?.current_item?.position ?? 6 : position;
   const correctText = shownItem?.type === 'vocab' ? shownItem.options_th.find((option) => option.label === answer?.correct_option)?.text : null;
+  const isJudgment = shownItem?.type === 'grammar' && shownItem.exercise_type === 'sentence_transform'
+    && /correct.*incorrect|incorrect.*correct/i.test(shownItem.display_type);
 
   return (
     <View style={styles.screen}>
       <ResponsivePageShell style={[styles.shell, completed ? styles.completedShell : { paddingTop: insets.top + 8 }]}>
-        {!completed ? <View style={styles.header}>
+        {!completed ? <View style={[styles.header, stackedHeaderActions && styles.headerStacked]}>
           <View style={styles.headerTitle}>
-            <AppText language="en" variant="title" style={styles.title}>Daily Challenge</AppText>
-            <Image source={lightning} style={styles.lightning} resizeMode="contain" />
+            <AppText language="en" variant="title" numberOfLines={1} style={[styles.title, { fontSize: headerTitleSize }]}>Daily Challenge</AppText>
+            <Image source={lightning} style={[styles.lightning, compactHeader && styles.lightningCompact]} resizeMode="contain" />
           </View>
+          <View style={[styles.headerActions, stackedHeaderActions && styles.headerActionsStacked]}>
+            <LanguageToggle compact={compactHeader || stackedHeaderActions} />
           <Pressable motionDisabled accessibilityRole="button" accessibilityLabel={th ? 'ปิด' : 'Close'} hitSlop={10} onPress={handleClose} style={styles.close}>
             <MaterialIcons name="close" size={29} color={theme.colors.text} />
           </Pressable>
+          </View>
         </View> : null}
         {preview ? <View style={styles.previewTools}>
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: previewToolsOpen }} onPress={() => setPreviewToolsOpen(value => !value)} style={styles.previewToolsHeading}>
@@ -471,15 +436,13 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
                 setLessonLibrarySelection({ stage: lesson.stage, level: lesson.level });
               }
               prefetchResolvedLesson(lesson.id, 'en');
-              router.replace({ pathname: '/lesson-preview/[id]', params: { id: lesson.id, libraryRoute: 'library', started: started ? '1' : '0' } });
+              router.replace({ pathname: '/lesson-preview/[id]', params: { id: lesson.id, libraryRoute: 'library', started: started ? '1' : '0', returnTo: 'pathway' } });
             }} onPathway={() => router.replace('/(tabs)')} />
           </>
         ) : shownItem && session?.status === 'in_progress' ? shownItem.type === 'speaking' ? (
           <>
             {!previewSpeakingReady ? error ? <Button language={uiLanguage} title={th ? 'ลองอีกครั้ง' : 'RETRY'} onPress={() => void resetPreview(previewSpeaking(shownItem.practice_type))} /> : <View style={{ flex: 1 }}><SpeakingCoachLoader /></View> : <DailyChallengeSpeakingQuestion key={`${shownItem.id}:${speakingRetryKey}:${previewRun}`} item={shownItem} language={uiLanguage} onSubmit={handleSpeakingSubmit} simulated={preview && previewSpeakingOutcome !== 'real'} evaluating={evaluatingSpeaking} attemptNumber={speakingState.attempt} onRetry={() => { setAnswer(null); setSpeakingError(null); }} onCaptureBusyChange={preview ? setPreviewCaptureBusy : undefined} onBeforeRecord={async () => {
-              audioRequestId.current += 1;
-              player.current?.pause();
-              setAudioPlaying(false);
+              audio.pause();
               await playAnswerFeedbackSound.stop();
             }} onCannotSpeak={handleReplaceSpeaking} error={speakingError} disabled={busy || Boolean(answer && !answer.requires_retry)} answer={answer} onContinue={handleContinue} bottomInset={insets.bottom} />}
           </>
@@ -487,8 +450,8 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
           <>
             <DailyChallengeGrammarQuestion
               key={`${shownItem.id}:${previewRun}`} item={shownItem} answer={grammarAnswer} onChange={setGrammarAnswer}
-              audioPlaying={audioPlaying} onAudio={() => void handleAudio()}
-              disabled={Boolean(answer) || busy} language={uiLanguage} needsRewrite={needsRewrite} correct={answer?.is_correct}
+              audioPlaying={audioPlaying} audioLoading={audioLoading} onAudio={() => void handleAudio()}
+              disabled={Boolean(answer) || busy} language={uiLanguage} needsRewrite={needsRewrite} correct={answer?.is_correct} correctOption={answer?.correct_option}
             />
             <PracticeAnswerFooter
               checkButtonColor={BLUE}
@@ -501,8 +464,8 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
                 correct: uiLanguage === 'th' ? 'ถูกต้อง!' : 'Correct!', incorrect: uiLanguage === 'th' ? 'ยังไม่ถูก' : 'Incorrect', skip: '' }}
               loading={busy}
               onPrimary={answer ? handleContinue : () => void handleGrammarSubmit()}
-              review={answer && !answer.is_correct && answer.review_answer ? {
-                answer: answer.review_answer, expanded: reviewExpanded,
+              review={!isJudgment && shownItem.exercise_type !== 'multiple_choice' && answer && !answer.is_correct && answer.review_answer ? {
+                answer: answer.review_answer, language: 'en', translation: answer.review_answer_th, expanded: reviewExpanded,
                 hideLabel: uiLanguage === 'th' ? 'ซ่อนคำตอบ' : 'Hide Answer',
                 showLabel: uiLanguage === 'th' ? 'ดูคำตอบ' : 'Show Answer',
                 onToggle: () => setReviewExpanded((value) => !value),
@@ -516,14 +479,13 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
             <ScrollView style={styles.questionScroll} contentContainerStyle={styles.questionContent} showsVerticalScrollIndicator={false}>
               <View style={styles.questionTop}>
                 <View style={styles.promptHeading}>
-                  <MaterialIcons name="adjust" size={19} color={theme.colors.text} />
-                  <AppText language="en" variant="caption" style={styles.promptLabel}>WHAT DOES IT MEAN?</AppText>
+                  <PracticeSectionLabel icon="◎" language={uiLanguage} label={th ? 'คำนี้แปลว่าอะไร?' : 'WHAT DOES IT MEAN?'} />
                 </View>
                 <Image source={pailinQuestion} style={styles.pailin} resizeMode="contain" />
               </View>
               <View style={styles.wordCard}>
-                <Pressable accessibilityRole="button" accessibilityLabel={audioPlaying ? (th ? 'หยุดเสียงคำศัพท์ชั่วคราว' : 'Pause word audio') : (th ? 'ฟังเสียงคำศัพท์' : 'Play word audio')} onPress={() => void handleAudio()} style={styles.audioButton}>
-                  <MaterialIcons name={audioPlaying ? 'pause' : 'play-arrow'} size={23} color="#FFF" />
+                <Pressable accessibilityRole="button" disabled={audioLoading} accessibilityState={{ busy: audioLoading }} accessibilityLabel={audioLoading ? (th ? 'กำลังโหลดเสียง…' : 'Loading audio…') : audioPlaying ? (th ? 'หยุดเสียงคำศัพท์ชั่วคราว' : 'Pause word audio') : (th ? 'ฟังเสียงคำศัพท์' : 'Play word audio')} onPress={() => void handleAudio()} style={styles.audioButton}>
+                  {audioLoading ? <ActivityIndicator size="small" color="#FFF" /> : <MaterialIcons name={audioPlaying ? 'pause' : 'play-arrow'} size={23} color="#FFF" />}
                 </Pressable>
                 <AppText language="en" variant="title" style={styles.word}>{shownItem.word_en}</AppText>
               </View>
@@ -563,7 +525,7 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
                   correct: th ? 'ถูกต้อง!' : 'Correct!', incorrect: th ? 'ยังไม่ถูก' : 'Incorrect', skip: '' }}
                 onPrimary={handleContinue}
                 review={!answer.is_correct && correctText ? {
-                  answer: correctText, expanded: reviewExpanded,
+                  answer: correctText, language: 'th', expanded: reviewExpanded,
                   hideLabel: th ? 'ซ่อนคำตอบ' : 'Hide Answer', showLabel: th ? 'ดูคำตอบ' : 'Show Answer',
                   onToggle: () => setReviewExpanded((value) => !value),
                 } : undefined}
@@ -594,9 +556,13 @@ const styles = StyleSheet.create({
   shell: { flex: 1, paddingHorizontal: 22 },
   completedShell: { paddingHorizontal: 0 },
   header: { height: 56, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  headerTitle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  title: { fontSize: 25, lineHeight: 35, fontWeight: '700' },
+  headerStacked: { height: 88, alignItems: 'flex-start', paddingTop: 4 },
+  headerTitle: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  headerActionsStacked: { flexDirection: 'column-reverse', width: 52 },
+  title: { flexShrink: 1, fontSize: 25, lineHeight: 35, fontWeight: '700' },
   lightning: { width: 27, height: 29 },
+  lightningCompact: { width: 24, height: 26 },
   close: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   startRetryButton: { alignSelf: 'flex-start', marginTop: 18 },
   progress: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 24 },
@@ -607,10 +573,9 @@ const styles = StyleSheet.create({
   progressNumber: { color: '#999', fontSize: 13, lineHeight: 18 },
   progressNumberCurrent: { color: BLUE, fontWeight: '700' },
   questionScroll: { flex: 1, marginHorizontal: -8 },
-  questionContent: { flexGrow: 1, paddingHorizontal: 8, paddingTop: 67, paddingBottom: 30 },
+  questionContent: { flexGrow: 1, paddingHorizontal: 8, paddingTop: 36, paddingBottom: 30 },
   questionTop: { height: 58, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
-  promptHeading: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 10 },
-  promptLabel: { fontSize: 16, lineHeight: 23, fontWeight: '700', letterSpacing: 0.6 },
+  promptHeading: { paddingBottom: 12 },
   pailin: { width: 86, height: 86, marginRight: 17, marginBottom: -1 },
   wordCard: { minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#D9F4FF', borderWidth: 1.5, borderColor: theme.colors.text, borderRadius: 11, paddingHorizontal: 18, boxShadow: '3px 4px 0px #1E1E1E' },
   audioButton: { width: 28, height: 28, borderRadius: 14, backgroundColor: BLUE, alignItems: 'center', justifyContent: 'center' },

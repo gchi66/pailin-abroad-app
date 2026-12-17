@@ -25,6 +25,8 @@ import { clearResolvedLessonCache } from '@/src/api/lessons';
 import { transferGuestPlacementResult } from '@/src/api/placement-test';
 import { clearPathwayDataPrefetch, prefetchPathwayData } from '@/src/api/pathway-prefetch';
 import { supabase } from '@/src/lib/supabase';
+import { deactivatePushDevice, setPushNotificationSession } from '@/src/lib/push-device-sync';
+import { registerForPushNotifications } from '@/src/lib/push-registration';
 import { posthog } from '@/src/config/posthog';
 
 WebBrowser.maybeCompleteAuthSession();
@@ -764,6 +766,7 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
       }
 
       const nextSession = data.session ?? null;
+      setPushNotificationSession(nextSession);
       setSession(nextSession);
       setIsGuestMode(nextSession ? false : storedGuestMode === 'true');
       setGuestRevenueCatUserId(nextSession ? null : storedGuestRevenueCatUserId);
@@ -827,6 +830,12 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
       });
 
     const { data: authListener } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      setPushNotificationSession(nextSession);
+      if (event === 'SIGNED_OUT') {
+        void deactivatePushDevice().catch(() => {
+          console.warn('[push-registration] logout cleanup pending');
+        });
+      }
       if (event === 'TOKEN_REFRESHED') {
         logBootstrap('auth state change ignored', {
           event,
@@ -1229,8 +1238,15 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
     guestConversionShouldCarryMembershipRef.current = false;
     setIsGuestConversionPending(false);
     setIsFreeUserPreviewState(false);
+    await deactivatePushDevice().catch(() => {
+      console.warn('[push-registration] logout cleanup pending');
+    });
     const { error } = await supabase.auth.signOut();
     if (error) {
+      setPushNotificationSession(session);
+      void registerForPushNotifications().catch(() => {
+        console.warn('[push-registration] account restore sync pending');
+      });
       setAuthError(error.message);
       return { error: error.message };
     }

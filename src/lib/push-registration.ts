@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
+import { syncPushDevice } from '@/src/lib/push-device-sync';
 
 export const PUSH_NOTIFICATION_CHANNEL_ID = 'daily-reminders';
 const PUSH_REGISTRATION_STORAGE_KEY = 'pailin-abroad.push-registration';
@@ -32,7 +33,10 @@ async function register(requestPermission: boolean): Promise<string | null> {
       ios: { allowAlert: true, allowBadge: false, allowSound: true },
     });
   }
-  if (!allowed()) return null;
+  if (!allowed()) {
+    await syncPushDevice(null, 'denied');
+    return null;
+  }
 
   const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
   if (typeof projectId !== 'string' || !projectId.trim()) {
@@ -40,10 +44,11 @@ async function register(requestPermission: boolean): Promise<string | null> {
   }
 
   const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
-  // Local registration only. Account association and backend storage come later.
+  // Preserve the local token for diagnostics, then bind it to the signed-in user.
   await AsyncStorage.setItem(PUSH_REGISTRATION_STORAGE_KEY, JSON.stringify({
     token, projectId, platform: Platform.OS, registeredAt: new Date().toISOString(),
   }));
+  await syncPushDevice(token, permission.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL ? 'provisional' : 'granted');
   return token;
 }
 

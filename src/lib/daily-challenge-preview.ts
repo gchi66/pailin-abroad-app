@@ -22,7 +22,8 @@ export function previewItem(position: number): DailyChallengeItem {
   };
   if (position === 2) return {
     id: 'preview-2', position, type: 'grammar', exercise_type: 'multiple_choice',
-    display_type: 'CHOOSE THE ANSWER', prompt: 'Choose the correct words to complete the sentence.',
+    display_type: 'CHOOSE THE ANSWER', display_type_th: 'เลือกคำตอบที่ถูกต้อง',
+    prompt: 'Choose the correct words to complete the sentence.', prompt_th: 'เลือกคำที่ถูกต้องเพื่อเติมประโยคให้สมบูรณ์',
     content: { text: '_____ keys.', options: [
       { label: 'A', text: 'This is' }, { label: 'B', text: 'These are' }, { label: 'C', text: 'These is' },
     ] },
@@ -79,6 +80,7 @@ export function previewGrammarAnswer(item: DailyChallengeItem, answer: unknown):
   const audioOnly = item.id === DAILY_CHALLENGE_AUDIO_PREVIEW.id;
   const correct = audioOnly ? 'B' : item.position === 2 ? 'B' : 'C';
   return { item_id: item.id, user_answer: answer,
+    correct_option: correct,
     is_correct: typeof answer === 'string' && answer.trim() === correct,
     review_answer: audioOnly ? DAILY_CHALLENGE_AUDIO_PREVIEW_ANSWER : item.content.options?.find(option => option.label === correct)?.text };
 }
