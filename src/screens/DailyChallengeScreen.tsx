@@ -340,7 +340,6 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
   const score = preview && previewScore !== null ? previewScore : results.filter((result) => result.is_correct).length;
   const position = shownItem?.position ?? Math.min((session?.completed_count ?? 0) + 1, 5);
   const progressPosition = answer ? nextSession?.current_item?.position ?? 6 : position;
-  const correctText = shownItem?.type === 'vocab' ? shownItem.options_th.find((option) => option.label === answer?.correct_option)?.text : null;
   const isJudgment = shownItem?.type === 'grammar' && shownItem.exercise_type === 'sentence_transform'
     && /correct.*incorrect|incorrect.*correct/i.test(shownItem.display_type);
 
@@ -429,7 +428,7 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
               <AppText language="en" variant="caption" style={styles.previewScoreLabel}>PREVIEW SCORE</AppText>
               {[0, 1, 2, 3, 4, 5].map((value) => <Pressable key={value} accessibilityRole="button" onPress={() => setPreviewScore(value)} style={[styles.previewScoreChoice, score === value && styles.previewScoreChoiceActive]}><AppText language="en" variant="caption">{value}</AppText></Pressable>)}
             </View> : null}
-            <DailyChallengeCompletion score={score} language={uiLanguage} preview={preview} previewStreak={simulatedStreak} onContinueLearning={(target) => {
+            <DailyChallengeCompletion score={score} language={uiLanguage} preview={preview} previewStreak={simulatedStreak} startingLevel={resultSession?.level} onContinueLearning={(target) => {
               if (!target) { router.replace('/(tabs)/lessons'); return; }
               const { lesson, started } = target;
               if ((lesson.stage === 'Beginner' || lesson.stage === 'Intermediate' || lesson.stage === 'Advanced' || lesson.stage === 'Expert') && typeof lesson.level === 'number') {
@@ -524,11 +523,6 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
                   continue: th ? 'ต่อไป' : 'CONTINUE', clear: th ? 'ต่อไป' : 'CONTINUE',
                   correct: th ? 'ถูกต้อง!' : 'Correct!', incorrect: th ? 'ยังไม่ถูก' : 'Incorrect', skip: '' }}
                 onPrimary={handleContinue}
-                review={!answer.is_correct && correctText ? {
-                  answer: correctText, language: 'th', expanded: reviewExpanded,
-                  hideLabel: th ? 'ซ่อนคำตอบ' : 'Hide Answer', showLabel: th ? 'ดูคำตอบ' : 'Show Answer',
-                  onToggle: () => setReviewExpanded((value) => !value),
-                } : undefined}
                 status={answer.is_correct ? 'correct' : 'incorrect'}
                 style={[styles.grammarFooter, { paddingBottom: insets.bottom + 20 }]}
               />

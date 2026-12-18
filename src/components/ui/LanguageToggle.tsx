@@ -7,8 +7,14 @@ import { theme } from '@/src/theme/theme';
 
 import { AppText } from './AppText';
 
-export function LanguageToggle({ compact = false }: { compact?: boolean } = {}) {
-  const { uiLanguage, setUiLanguage } = useUiLanguage();
+export function LanguageToggle({ compact = false, language, onLanguageChange }: {
+  compact?: boolean;
+  language?: 'th' | 'en';
+  onLanguageChange?: (language: 'th' | 'en') => void;
+} = {}) {
+  const context = useUiLanguage();
+  const uiLanguage = language ?? context.uiLanguage;
+  const setUiLanguage = onLanguageChange ?? context.setUiLanguage;
   const toggleLabel = uiLanguage === 'th' ? 'EN' : 'TH';
 
   return (

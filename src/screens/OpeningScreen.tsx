@@ -21,7 +21,9 @@ import backgroundArtworkImage from '@/assets/images/app-opening/app-download-pag
 import pailinForegroundImage from '@/assets/images/app-opening/app-download-page-pailin.webp';
 import fullLogoImage from '@/assets/images/pailin-abroad-full-logo.png';
 import { AppText } from '@/src/components/ui/AppText';
-import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
+import { OpeningContinueButton } from '@/src/components/ui/OpeningContinueButton';
+import { useUiLanguage } from '@/src/context/ui-language-context';
+import { OpeningIntroduction } from './OpeningIntroduction';
 import { useOpeningScreen } from '@/src/context/opening-screen-context';
 
 type OpeningScreenProps = {
@@ -35,6 +37,9 @@ export function OpeningScreen({ preview = false }: OpeningScreenProps) {
   const reduceMotion = useReducedMotion();
   const { completeOpeningScreen } = useOpeningScreen();
   const [isContinuing, setIsContinuing] = useState(false);
+  const [showIntroduction, setShowIntroduction] = useState(false);
+  const [introductionLanguage, setIntroductionLanguage] = useState<'th' | 'en'>('th');
+  const { setUiLanguage } = useUiLanguage();
   const flightProgress = useSharedValue(reduceMotion ? 0.58 : 0);
   const flightBob = useSharedValue(0);
   const contentWidth = Math.min(width, 560);
@@ -42,7 +47,7 @@ export function OpeningScreen({ preview = false }: OpeningScreenProps) {
   const compact = contentHeight < 720;
 
   useEffect(() => {
-    if (reduceMotion) {
+    if (reduceMotion || showIntroduction) {
       flightProgress.value = 0.58;
       flightBob.value = 0;
       return;
@@ -67,7 +72,7 @@ export function OpeningScreen({ preview = false }: OpeningScreenProps) {
       cancelAnimation(flightProgress);
       cancelAnimation(flightBob);
     };
-  }, [flightBob, flightProgress, reduceMotion]);
+  }, [flightBob, flightProgress, reduceMotion, showIntroduction]);
 
   const flightStyle = useAnimatedStyle(() => ({
     transform: [
@@ -78,8 +83,9 @@ export function OpeningScreen({ preview = false }: OpeningScreenProps) {
 
   const handleContinue = async () => {
     if (isContinuing) return;
+    setUiLanguage(introductionLanguage);
     if (preview) {
-      router.back();
+      router.replace('/auth-preview');
       return;
     }
 
@@ -89,10 +95,25 @@ export function OpeningScreen({ preview = false }: OpeningScreenProps) {
       router.replace('/(tabs)');
     } catch (error) {
       console.warn('[opening-screen] Could not save completion state', error);
-      Alert.alert('ลองอีกครั้ง', 'ยังบันทึกไม่ได้ กรุณาลองอีกครั้ง');
+      Alert.alert(
+        introductionLanguage === 'th' ? 'ลองอีกครั้ง' : 'Try again',
+        introductionLanguage === 'th' ? 'ยังบันทึกไม่ได้ กรุณาลองอีกครั้ง' : 'Could not save your progress. Please try again.'
+      );
       setIsContinuing(false);
     }
   };
+
+  if (showIntroduction) {
+    return (
+      <OpeningIntroduction
+        language={introductionLanguage}
+        onLanguageChange={setIntroductionLanguage}
+        onBack={() => setShowIntroduction(false)}
+        onComplete={() => void handleContinue()}
+        isContinuing={isContinuing}
+      />
+    );
+  }
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
@@ -151,16 +172,11 @@ export function OpeningScreen({ preview = false }: OpeningScreenProps) {
           </Svg>
         </View>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="ลุยกันเลย"
-          disabled={isContinuing}
-          onPress={() => void handleContinue()}
-          style={[styles.continueButton, { bottom: Math.max(18, insets.bottom + 10) }]}>
-          <AppText language="th" variant="caption" style={styles.continueButtonLabel}>
-            ลุยกันเลย!
-          </AppText>
-        </Pressable>
+        <OpeningContinueButton
+          label="ลุยกันเลย!"
+          language="th"
+          onPress={() => setShowIntroduction(true)}
+        />
       </View>
     </View>
   );
@@ -232,27 +248,5 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-  },
-  continueButton: {
-    position: 'absolute',
-    left: 20,
-    right: 20,
-    minHeight: 54,
-    borderWidth: 1.5,
-    borderColor: '#14213B',
-    borderRadius: 28,
-    backgroundColor: '#2F6EEA',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 24,
-    paddingVertical: 8,
-    boxShadow: '4px 4px 0px #14213B',
-  },
-  continueButtonLabel: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    lineHeight: 21,
-    fontWeight: '600',
-    textAlign: 'center',
   },
 });

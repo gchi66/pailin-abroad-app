@@ -1,17 +1,12 @@
 import * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { AppState, Platform } from 'react-native';
 
 import { useAppSession } from '@/src/context/app-session-context';
 import { useDebutPromoCampaign } from '@/src/context/debut-promo-campaign-context';
 import { useUiLanguage } from '@/src/context/ui-language-context';
-import { usePathwayData } from '@/src/hooks/use-pathway-data';
-import type { DailyReminderLesson } from '@/src/lib/daily-reminder';
-import {
-  requestDailyReminderPermission,
-  scheduleDailyReminder,
-} from '@/src/lib/daily-reminder';
+import { cancelLegacyDailyReminders } from '@/src/lib/legacy-daily-reminders';
 import { queueLessonLibraryPreview } from '@/src/lib/lesson-library-selection';
 import { registerForPushNotifications } from '@/src/lib/push-registration';
 import { flushPendingPushDeactivation, setPushNotificationLanguage } from '@/src/lib/push-device-sync';
@@ -38,7 +33,6 @@ const refreshPushRegistration = () => {
 export function DailyReminderManager() {
   const router = useRouter();
   const {
-    hasAccount,
     hasCompletedOnboarding,
     hasMembership,
     isGuestMode,
@@ -47,40 +41,12 @@ export function DailyReminderManager() {
   } = useAppSession();
   const { beginBlockingPrompt } = useDebutPromoCampaign();
   const { uiLanguage } = useUiLanguage();
-  const { resumeRow, isLoading: isPathwayLoading } = usePathwayData({
-    enabled: hasAccount,
-    hasMembership,
-    userId: user?.id ?? null,
-  });
   const promptStarted = useRef(false);
-  const languageRef = useRef(uiLanguage);
-  const lessonRef = useRef<DailyReminderLesson | null>(null);
   const hasMembershipRef = useRef(hasMembership);
-  const resumeLesson = resumeRow?.lesson ?? null;
-  const reminderLesson = useMemo<DailyReminderLesson | null>(
-    () =>
-      resumeLesson
-        ? {
-            id: resumeLesson.id,
-            lessonExternalId:
-              typeof resumeLesson.level === 'number' && typeof resumeLesson.lesson_order === 'number'
-                ? `${resumeLesson.level}.${resumeLesson.lesson_order}`
-                : null,
-            level: resumeLesson.level,
-            libraryRoute: hasMembership ? 'library' : 'free-library',
-            isCheckpoint: [resumeLesson.title, resumeLesson.title_th].some((title) =>
-              String(title ?? '').toLowerCase().includes('checkpoint'),
-            ),
-          }
-        : null,
-    [hasMembership, resumeLesson],
-  );
 
   useEffect(() => {
-    languageRef.current = uiLanguage;
-    lessonRef.current = reminderLesson;
     hasMembershipRef.current = hasMembership;
-  }, [hasMembership, reminderLesson, uiLanguage]);
+  }, [hasMembership]);
 
   useEffect(() => {
     setPushNotificationLanguage(uiLanguage);
@@ -142,11 +108,12 @@ export function DailyReminderManager() {
         console.warn('[push-registration] logout cleanup pending');
       });
       refreshPushRegistration();
-      void scheduleDailyReminder(languageRef.current, lessonRef.current).catch((error) => {
-        console.warn('[daily-reminder] failed to refresh reminder', error);
+      void cancelLegacyDailyReminders().catch((error) => {
+        console.warn('[notifications] legacy reminder cleanup failed', error);
       });
     };
 
+    refreshReminder();
     const subscription = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         refreshReminder();
@@ -162,7 +129,6 @@ export function DailyReminderManager() {
   useEffect(() => {
     const isEligible =
       !isLoading &&
-      (!hasAccount || !isPathwayLoading) &&
       (hasCompletedOnboarding || isGuestMode);
     if (Platform.OS === 'web' || !isEligible) {
       return;
@@ -177,7 +143,6 @@ export function DailyReminderManager() {
         permissions.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL
       ) {
         refreshPushRegistration();
-        await scheduleDailyReminder(uiLanguage, reminderLesson);
         return;
       }
 
@@ -188,13 +153,12 @@ export function DailyReminderManager() {
       promptStarted.current = true;
       const releaseBlockingPrompt = beginBlockingPrompt();
       try {
-        await requestDailyReminderPermission(uiLanguage, reminderLesson);
-        refreshPushRegistration();
+        await registerForPushNotifications(true);
       } finally {
         releaseBlockingPrompt();
       }
     })().catch((error) => {
-      console.warn('[daily-reminder] failed to initialize reminder', error);
+      console.warn('[push-registration] permission setup failed', error);
     });
 
     return () => {
@@ -202,12 +166,9 @@ export function DailyReminderManager() {
     };
   }, [
     beginBlockingPrompt,
-    hasAccount,
     hasCompletedOnboarding,
     isGuestMode,
     isLoading,
-    isPathwayLoading,
-    reminderLesson,
     uiLanguage,
   ]);
 

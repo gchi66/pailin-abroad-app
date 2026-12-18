@@ -1,8 +1,7 @@
-import { Image } from 'expo-image';
-import React, { useEffect, useRef } from 'react';
-import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Animated, StyleSheet, View } from 'react-native';
 
-import pailinGoodJobImage from '@/assets/images/speaking-coach/pailin-good-job.webp';
+import { membershipImages } from '@/src/assets/app-images';
 
 type SpeakingCoachLoaderProps = {
   accessibilityLabel?: string;
@@ -11,42 +10,36 @@ type SpeakingCoachLoaderProps = {
 export function SpeakingCoachLoader({
   accessibilityLabel = 'Loading speaking practice',
 }: SpeakingCoachLoaderProps) {
-  const orbitRotation = useRef(new Animated.Value(0)).current;
+  const [scale] = useState(() => new Animated.Value(0.95));
+  const [opacity] = useState(() => new Animated.Value(0.85));
 
   useEffect(() => {
     const animation = Animated.loop(
-      Animated.timing(orbitRotation, {
-        toValue: 1,
-        duration: 2800,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      })
+      Animated.parallel([
+        Animated.sequence([
+          Animated.timing(scale, { toValue: 1.05, duration: 700, useNativeDriver: true }),
+          Animated.timing(scale, { toValue: 0.95, duration: 700, useNativeDriver: true }),
+        ]),
+        Animated.sequence([
+          Animated.timing(opacity, { toValue: 1, duration: 700, useNativeDriver: true }),
+          Animated.timing(opacity, { toValue: 0.85, duration: 700, useNativeDriver: true }),
+        ]),
+      ])
     );
 
     animation.start();
 
     return () => animation.stop();
-  }, [orbitRotation]);
-
-  const rotate = orbitRotation.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '360deg'],
-  });
+  }, [opacity, scale]);
 
   return (
     <View style={styles.loader} accessibilityRole="progressbar" accessibilityLabel={accessibilityLabel}>
       <View style={styles.graphic}>
-        <Image source={pailinGoodJobImage} contentFit="contain" style={styles.pailin} />
-        <Animated.View style={[styles.orbit, { transform: [{ rotate }] }]}>
-          <View style={[styles.orbitDot, styles.orbitDotTop]} />
-          <View style={[styles.orbitDot, styles.orbitDotLeft]} />
-          <View style={[styles.orbitSparkle, styles.orbitSparkleRight]}>
-            <Text style={styles.orbitSparkleText}>✦</Text>
-          </View>
-          <View style={[styles.orbitSparkle, styles.orbitSparkleBottom]}>
-            <Text style={styles.orbitSparkleText}>✦</Text>
-          </View>
-        </Animated.View>
+        <Animated.Image
+          source={membershipImages.state}
+          resizeMode="contain"
+          style={[styles.pailin, { opacity, transform: [{ scale }] }]}
+        />
       </View>
     </View>
   );
@@ -65,33 +58,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pailin: { width: 174, height: 174 },
-  orbit: {
-    position: 'absolute',
-    width: 220,
-    height: 220,
-    borderRadius: 110,
-    borderWidth: 7,
-    borderColor: '#2F6EEA',
-  },
-  orbitDot: {
-    position: 'absolute',
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: '#FFFFFF',
-  },
-  orbitDotTop: { top: -14, left: 64 },
-  orbitDotLeft: { top: 96, left: -14 },
-  orbitSparkle: {
-    position: 'absolute',
-    width: 38,
-    height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#F5F8FC',
-  },
-  orbitSparkleRight: { top: 34, right: -8 },
-  orbitSparkleBottom: { bottom: -15, left: 91 },
-  orbitSparkleText: { color: '#F5D21F', fontSize: 39, lineHeight: 42 },
+  pailin: { width: 140, height: 140 },
 });

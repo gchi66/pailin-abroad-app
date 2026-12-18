@@ -1,1147 +1,264 @@
-import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
-import { ScriptAwareTextInput } from '@/src/components/ui/ScriptAwareTextInput';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Feather } from '@expo/vector-icons';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { Image } from 'expo-image';
-import { useRouter } from 'expo-router';
-import {
-  ActivityIndicator,
-  Alert,
-  Animated,
-  Keyboard,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
-import googleLogoImage from '../../assets/images/google_logo.png';
-import fullLogoImage from '../../assets/images/pailin-abroad-full-logo.png';
-import { AppText } from '@/src/components/ui/AppText';
-import { LanguageToggle } from '@/src/components/ui/LanguageToggle';
-import { useAppSession } from '@/src/context/app-session-context';
-import { useUiLanguage } from '@/src/context/ui-language-context';
-import { createNeoShadow } from '@/src/theme/shadows';
-import { clearPendingDailyChallengeReturn, hasPendingDailyChallengeReturn } from '@/src/lib/pending-daily-challenge-return';
-import { theme } from '@/src/theme/theme';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, BackHandler, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { usePostHog } from 'posthog-react-native';
 
-type AuthMode = 'signup' | 'signin';
+import signupPailin from '@/assets/images/new-user/sign-up-pailin.webp';
+import loginPailin from '@/assets/images/new-user/log-in-pailin.webp';
+import googleLogo from '@/assets/images/google_logo.png';
+import { AppText } from '@/src/components/ui/AppText';
+import { AuthPageShell } from '@/src/components/ui/AuthPageShell';
+import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
+import { ScriptAwareTextInput } from '@/src/components/ui/ScriptAwareTextInput';
+import { useAppSession } from '@/src/context/app-session-context';
+import { useUiLanguage } from '@/src/context/ui-language-context';
+import { clearPendingDailyChallengeReturn, hasPendingDailyChallengeReturn } from '@/src/lib/pending-daily-challenge-return';
+import { localizeSocialAuthError } from '@/src/lib/social-auth-errors';
+import { theme } from '@/src/theme/theme';
 
-export function AuthScreen() {
+type AuthMode = 'signup' | 'signin';
+type EmailForm = 'account' | 'link' | 'recovery' | null;
+
+export function AuthScreen({ preview = false }: { preview?: boolean }) {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
-  const { height, width } = useWindowDimensions();
+  const params = useLocalSearchParams<{ mode?: string; email?: string; form?: string }>();
+  const { height } = useWindowDimensions();
   const { uiLanguage } = useUiLanguage();
-  const { authError, continueAsGuest, isLoading, signIn, signInWithApple, signInWithGoogle, signUp } = useAppSession();
+  const session = useAppSession();
   const posthog = usePostHog();
-  const [mode, setMode] = useState<AuthMode>('signup');
-  const [email, setEmail] = useState('');
+  const [mode, setMode] = useState<AuthMode>(params.mode === 'signin' ? 'signin' : 'signup');
+  const [emailForm, setEmailForm] = useState<EmailForm>(params.form === 'email' ? 'account' : null);
+  const [email, setEmail] = useState(params.email ?? '');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
   const [isAppleAvailable, setIsAppleAvailable] = useState(false);
-  const [isAppleSubmitting, setIsAppleSubmitting] = useState(false);
-  const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
-  const [isGuestSubmitting, setIsGuestSubmitting] = useState(false);
-  const modeAnim = useRef(new Animated.Value(1)).current;
-  const scrollViewRef = useRef<ScrollView>(null);
-  const scrollOffsetRef = useRef(0);
-  const hasAppliedSignUpFocusOffsetRef = useRef(false);
-
-  const copy = useMemo(
-    () =>
-      uiLanguage === 'th'
-        ? {
-            signUpTitle: 'สมัคร',
-            signUpSubtitle: 'อังกฤษติดปาก',
-            signInTitle: 'เข้าสู่ระบบ',
-            signInSubtitle: 'อังกฤษติดปาก',
-            apple: 'ดำเนินการต่อด้วย Apple',
-            appleLoading: 'กำลังเชื่อมต่อ Apple...',
-            google: 'สมัครด้วย Google',
-            googleLoading: 'กำลังเชื่อมต่อ Google...',
-            divider: 'or email',
-            email: 'อีเมล',
-            password: 'รหัสผ่าน',
-            submitSignUp: 'ดำเนินการต่อด้วยอีเมล',
-            submitSignIn: 'เข้าสู่ระบบ',
-            footerSignupPrefix: 'เป็นสมาชิกอยู่แล้ว? ',
-            footerSignupAction: 'เข้าสู่ระบบ',
-            footerSigninPrefix: 'ยังไม่ได้เป็นสมาชิก? ',
-            footerSigninAction: 'สมัครสมาชิก',
-            continueGuestPrefix: 'หรือ',
-            continueGuestAction: 'เข้าใช้งานแบบผู้เยี่ยมชม',
-            authSuccessTitle: 'สำเร็จ',
-            authSuccess: 'เข้าสู่ระบบสำเร็จ',
-            signupConfirm: 'กรุณาตรวจสอบอีเมลเพื่อดำเนินการต่อ หากมีบัญชีอยู่แล้ว ลิงก์จะพาคุณเข้าสู่ระบบ',
-            authErrorTitle: 'เกิดข้อผิดพลาด',
-            termsPrefix: 'การสมัครถือว่าคุณยอมรับ ',
-            termsTerms: 'ข้อกำหนด',
-            termsMiddle: ' และ ',
-            termsPrivacy: 'นโยบายความเป็นส่วนตัว',
-          }
-        : {
-            signUpTitle: 'Sign Up',
-            signUpSubtitle: 'English for Thais',
-            signInTitle: 'Log In',
-            signInSubtitle: 'English for Thais',
-            apple: 'Continue with Apple',
-            appleLoading: 'Connecting Apple...',
-            google: 'Continue with Google',
-            googleLoading: 'Connecting Google...',
-            divider: 'or email',
-            email: 'Email',
-            password: 'Password',
-            submitSignUp: 'Continue with email',
-            submitSignIn: 'Log in',
-            footerSignupPrefix: 'Already a member? ',
-            footerSignupAction: 'Log in',
-            footerSigninPrefix: 'Not a member yet? ',
-            footerSigninAction: 'Sign up',
-            continueGuestPrefix: 'Or ',
-            continueGuestAction: 'continue as guest',
-            authSuccessTitle: 'Success',
-            authSuccess: 'Signed in successfully.',
-            signupConfirm: 'Check your email to continue. If you already have an account, the link will sign you in.',
-            authErrorTitle: 'Error',
-            termsPrefix: 'By signing up you agree to our ',
-            termsTerms: 'Terms',
-            termsMiddle: ' and ',
-            termsPrivacy: 'Privacy Policy',
-          },
-    [uiLanguage]
-  );
+  const isBusy = busyAction !== null || session.isLoading;
+  const th = uiLanguage === 'th';
+  const copy = th ? {
+    signupTitle: 'สร้างบัญชีฟรีของคุณ', signupSubtitle: 'บันทึกความคืบหน้า เรียนต่อเนื่องทุกวัน\nและปลดล็อกวิธีเรียนรู้อีกมากมาย!',
+    signinTitle: 'ยินดีต้อนรับกลับมา!', signinSubtitle: 'พร้อมเรียนต่อจากครั้งที่แล้วหรือยัง?',
+    signup: 'สมัครสมาชิก', signin: 'เข้าสู่ระบบ', withApple: 'ด้วย Apple', withGoogle: 'ด้วย Google', withEmail: 'ด้วยอีเมล',
+    email: 'อีเมล', password: 'รหัสผ่าน', next: 'ดำเนินการต่อ', forgot: 'ลืมรหัสผ่าน?',
+    link: 'เข้าสู่ระบบโดยไม่ใช้รหัสผ่าน', recovery: 'รีเซ็ตรหัสผ่าน', sendLink: 'ส่งลิงก์เข้าใช้งาน',
+    linkHelp: 'เราจะส่งลิงก์ให้คุณเข้าสู่ระบบผ่านอีเมลได้ทันที',
+    recoveryHelp: 'เราจะส่งลิงก์เข้าใช้งานให้ทางอีเมล เมื่อเข้าสู่ระบบแล้ว คุณสามารถรีเซ็ตรหัสผ่านได้ที่หน้าโปรไฟล์',
+    member: 'เป็นสมาชิกอยู่แล้ว? ', noAccount: 'ยังไม่มีบัญชี? ', guest: 'เข้าใช้งานแบบผู้เยี่ยมชม', or: 'หรือ',
+    error: 'เกิดข้อผิดพลาด', invalidEmail: 'กรุณากรอกอีเมลให้ถูกต้อง', missingPassword: 'กรุณากรอกรหัสผ่าน',
+    previewTitle: 'ตัวอย่าง', previewBody: 'นี่คือตัวอย่างหน้าจอ จะไม่มีการเข้าสู่ระบบหรือส่งอีเมลจริง', close: 'ปิดตัวอย่าง', back: 'กลับ',
+  } : {
+    signupTitle: 'Create your free account', signupSubtitle: 'Save your progress, build your streak, and\nunlock more ways to learn!',
+    signinTitle: 'Welcome back!', signinSubtitle: 'Ready to pick up where we left off?',
+    signup: 'Sign up', signin: 'Log in', withApple: 'with Apple', withGoogle: 'with Google', withEmail: 'with Email',
+    email: 'Email', password: 'Password', next: 'CONTINUE', forgot: 'Forgot password?',
+    link: 'Log in without a password', recovery: 'Reset your password', sendLink: 'Send login link',
+    linkHelp: 'We’ll email you a link to log in instantly.',
+    recoveryHelp: 'We’ll email you a login link. Once you’re signed in, you can reset your password from your profile.',
+    member: 'Already a member? ', noAccount: 'Don’t have an account? ', guest: 'Continue as guest', or: 'OR',
+    error: 'Error', invalidEmail: 'Please enter a valid email address.', missingPassword: 'Please enter your password.',
+    previewTitle: 'Preview', previewBody: 'This is a screen preview. No sign-in or email will be sent.', close: 'Close preview', back: 'Back',
+  };
+  const showPasswordField = mode === 'signin' && emailForm === 'account';
+  const showApple = Platform.OS === 'ios' && isAppleAvailable;
+  const action = mode === 'signup' ? copy.signup : copy.signin;
 
   useEffect(() => {
-    modeAnim.setValue(0);
-    Animated.timing(modeAnim, {
-      duration: 180,
-      toValue: 1,
-      useNativeDriver: true,
-    }).start();
-  }, [mode, modeAnim]);
+    if (Platform.OS !== 'ios') return;
+    let active = true;
+    void AppleAuthentication.isAvailableAsync().then(value => { if (active) setIsAppleAvailable(value); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
-    const keyboardHideSubscription = Keyboard.addListener('keyboardDidHide', () => {
-      hasAppliedSignUpFocusOffsetRef.current = false;
+    if (!emailForm) return;
+    const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!isBusy) setEmailForm(emailForm === 'account' ? null : 'account');
+      return true;
     });
+    return () => listener.remove();
+  }, [emailForm, isBusy]);
 
-    return () => keyboardHideSubscription.remove();
-  }, []);
-
-  const isBusy = isSubmitting || isLoading || isAppleSubmitting || isGoogleSubmitting || isGuestSubmitting;
-  const isCompactScreen = height <= 720 || width <= 350;
-  const isTabletScreen = width >= 768;
-  const isLargeTabletScreen = width >= 1024;
-  const showAppleButton = Platform.OS === 'ios' && isAppleAvailable;
-
-  useEffect(() => {
-    let isMounted = true;
-
-    if (Platform.OS !== 'ios') {
-      setIsAppleAvailable(false);
-      return () => {
-        isMounted = false;
-      };
-    }
-
-    void AppleAuthentication.isAvailableAsync()
-      .then((available) => {
-        if (isMounted) {
-          setIsAppleAvailable(available);
-        }
-      })
-      .catch(() => {
-        if (isMounted) {
-          setIsAppleAvailable(false);
-        }
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
+  const showPreviewNotice = () => Alert.alert(copy.previewTitle, copy.previewBody);
+  const switchMode = () => {
+    setMode(mode === 'signup' ? 'signin' : 'signup');
+    setEmailForm(null);
+    setPassword('');
+    setShowPassword(false);
+  };
   const handleSubmit = async () => {
-    setIsSubmitting(true);
-    try {
-      if (mode === 'signin') {
-        const { error } = await signIn({ email, password });
-        if (error) {
-          Alert.alert(copy.authErrorTitle, error);
-          return;
-        }
-        posthog.capture('sign_in_completed', { method: 'email' });
-        Alert.alert(copy.authSuccessTitle, copy.authSuccess);
-        return;
-      }
-
-      const { error } = await signUp({ email });
-      if (error) {
-        Alert.alert(copy.authErrorTitle, error);
-        return;
-      }
-
-      posthog.capture('email_access_link_requested', { mode: 'signup' });
-      router.replace({
-        pathname: '/email-confirmation',
-        params: { email: email.trim() },
-      });
-    } finally {
-      setIsSubmitting(false);
+    if (isBusy) return;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      Alert.alert(copy.error, copy.invalidEmail);
+      return;
     }
-  };
-
-  const handleGoogle = async () => {
-    setIsGoogleSubmitting(true);
-    posthog.capture('google_sign_in_started', { mode });
-    try {
-      const { error } = await signInWithGoogle();
-      if (error) {
-        Alert.alert(copy.authErrorTitle, error);
-      }
-    } finally {
-      setIsGoogleSubmitting(false);
+    if (showPasswordField && !password) {
+      Alert.alert(copy.error, copy.missingPassword);
+      return;
     }
-  };
-
-  const handleApple = async () => {
-    setIsAppleSubmitting(true);
-    posthog.capture('apple_sign_in_started', { mode });
-    try {
-      const { error } = await signInWithApple();
-      if (error) {
-        Alert.alert(copy.authErrorTitle, error);
-      }
-    } finally {
-      setIsAppleSubmitting(false);
+    if (preview) {
+      if (showPasswordField) showPreviewNotice();
+      else router.push('/email-confirmation-preview');
+      return;
     }
+    setBusyAction('email');
+    try {
+      if (showPasswordField) {
+        const { error } = await session.signIn({ email, password });
+        if (error) Alert.alert(copy.error, error);
+        else posthog.capture('sign_in_completed', { method: 'email' });
+      } else {
+        // The existing email endpoint handles signup and existing-account login links.
+        const { error } = await session.signUp({ email });
+        if (error) { Alert.alert(copy.error, error); return; }
+        posthog.capture('email_access_link_requested', { mode: emailForm === 'account' ? mode : emailForm });
+        router.replace({ pathname: '/email-confirmation', params: { email: email.trim(), mode: emailForm === 'account' ? mode : emailForm ?? mode } });
+      }
+    } catch {
+      Alert.alert(copy.error, th ? 'เชื่อมต่อไม่สำเร็จ กรุณาลองใหม่' : 'Could not connect. Please try again.');
+    } finally { setBusyAction(null); }
   };
-
-  const handleContinueAsGuest = async () => {
-    setIsGuestSubmitting(true);
+  const handleSocial = async (provider: 'apple' | 'google') => {
+    if (isBusy) return;
+    if (preview) { showPreviewNotice(); return; }
+    setBusyAction(provider);
+    posthog.capture(`${provider}_sign_in_started`, { mode });
+    try {
+      const { error } = await (provider === 'apple' ? session.signInWithApple() : session.signInWithGoogle());
+      if (error) Alert.alert(copy.error, localizeSocialAuthError(error, uiLanguage));
+    } catch {
+      Alert.alert(copy.error, th ? 'เชื่อมต่อไม่สำเร็จ กรุณาลองใหม่' : 'Could not connect. Please try again.');
+    } finally { setBusyAction(null); }
+  };
+  const handleGuest = async () => {
+    if (isBusy) return;
+    if (preview) { showPreviewNotice(); return; }
+    setBusyAction('guest');
     posthog.capture('guest_mode_started');
     try {
       const fromDailyChallenge = await hasPendingDailyChallengeReturn();
       await clearPendingDailyChallengeReturn();
-      await continueAsGuest();
+      await session.continueAsGuest();
       if (fromDailyChallenge) { router.replace('/(tabs)'); return; }
-      router.replace({
-        pathname: '/placement-entry',
-        params: { source: 'guest' },
-      });
-    } catch {
-      setIsGuestSubmitting(false);
-    }
+      router.replace({ pathname: '/placement-entry', params: { source: 'guest' } });
+    } catch { setBusyAction(null); }
   };
-
-  const switchMode = (nextMode: AuthMode) => {
-    if (nextMode === mode) {
-      return;
-    }
-
-    setPassword('');
-    setShowPassword(false);
-    setMode(nextMode);
-  };
-
-  const collapseSignUpFields = () => {
-    Keyboard.dismiss();
-  };
-
-  const handleEmailFocus = () => {
-    if (Platform.OS !== 'ios' || mode !== 'signup' || hasAppliedSignUpFocusOffsetRef.current) {
-      return;
-    }
-
-    hasAppliedSignUpFocusOffsetRef.current = true;
-    setTimeout(() => {
-      scrollViewRef.current?.scrollTo({
-        y: scrollOffsetRef.current + 96,
-        animated: true,
-      });
-    }, 300);
-  };
-
-  const modeContentStyle = {
-    opacity: modeAnim,
-    transform: [
-      {
-        translateY: modeAnim.interpolate({
-          inputRange: [0, 1],
-          outputRange: [8, 0],
-        }),
-      },
-    ],
-  } as const;
 
   return (
-    <KeyboardAvoidingView
-      style={styles.screen}
-      behavior={Platform.OS === 'ios' && mode === 'signin' ? 'padding' : undefined}
-      keyboardVerticalOffset={Platform.OS === 'ios' && mode === 'signin' ? 12 : 0}>
-      <ScrollView
-        ref={scrollViewRef}
-        style={styles.screen}
-        contentContainerStyle={[
-          styles.contentContainer,
-          {
-            paddingTop: Math.max(insets.top + theme.spacing.sm, 28),
-            paddingBottom: Math.max(insets.bottom + theme.spacing.xl, 40),
-          },
-        ]}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
-        onScroll={(event) => {
-          scrollOffsetRef.current = event.nativeEvent.contentOffset.y;
-        }}
-        scrollEventThrottle={16}
-        bounces={false}>
-        <Pressable motionDisabled onPress={collapseSignUpFields}>
-          <View
-            style={[
-              styles.topRow,
-              isTabletScreen ? styles.topRowTablet : null,
-              isLargeTabletScreen ? styles.topRowLargeTablet : null,
-            ]}>
-            <Image
-              source={fullLogoImage}
-              style={[
-                styles.wordmarkLogo,
-                isCompactScreen ? styles.wordmarkLogoCompact : null,
-                isTabletScreen ? styles.wordmarkLogoTablet : null,
-                isLargeTabletScreen ? styles.wordmarkLogoLargeTablet : null,
-              ]}
-              contentFit="contain"
-            />
-            <LanguageToggle />
-          </View>
-        </Pressable>
-
-        <View style={[styles.centerShell, isCompactScreen ? styles.centerShellCompact : null]}>
-          <View
-            style={[
-              styles.panel,
-              isCompactScreen ? styles.panelCompact : null,
-              isTabletScreen ? styles.panelTablet : null,
-              isLargeTabletScreen ? styles.panelLargeTablet : null,
-            ]}>
-            <Pressable onPress={collapseSignUpFields}>
-              <Animated.View
-                style={[
-                  styles.headerBlock,
-                  isCompactScreen ? styles.headerBlockCompact : null,
-                  isTabletScreen ? styles.headerBlockTablet : null,
-                  isLargeTabletScreen ? styles.headerBlockLargeTablet : null,
-                  modeContentStyle,
-                ]}>
-                {mode === 'signup' ? (
-                  <>
-                    <AuthText
-                      language={uiLanguage}
-                      variant="title"
-                      style={[
-                        styles.headlineLine,
-                        isCompactScreen ? styles.headlineLineCompact : null,
-                        isTabletScreen ? styles.headlineLineTablet : null,
-                        isLargeTabletScreen ? styles.headlineLineLargeTablet : null,
-                      ]}>
-                      {copy.signUpTitle}
-                    </AuthText>
-                    <AuthText
-                      language={uiLanguage}
-                      variant="caption"
-                      style={[
-                        styles.subtitle,
-                        isCompactScreen ? styles.subtitleCompact : null,
-                        isTabletScreen ? styles.subtitleTablet : null,
-                        isLargeTabletScreen ? styles.subtitleLargeTablet : null,
-                      ]}>
-                      {copy.signUpSubtitle}
-                    </AuthText>
-                  </>
-                ) : (
-                  <>
-                    <AuthText
-                      language={uiLanguage}
-                      variant="title"
-                      style={[
-                        styles.headlineLine,
-                        isCompactScreen ? styles.headlineLineCompact : null,
-                        isTabletScreen ? styles.headlineLineTablet : null,
-                        isLargeTabletScreen ? styles.headlineLineLargeTablet : null,
-                      ]}>
-                      {copy.signInTitle}
-                    </AuthText>
-                    <AuthText
-                      language={uiLanguage}
-                      variant="caption"
-                      style={[
-                        styles.subtitle,
-                        isCompactScreen ? styles.subtitleCompact : null,
-                        isTabletScreen ? styles.subtitleTablet : null,
-                        isLargeTabletScreen ? styles.subtitleLargeTablet : null,
-                      ]}>
-                      {copy.signInSubtitle}
-                    </AuthText>
-                  </>
-                )}
-              </Animated.View>
-            </Pressable>
-
-            <View
-              style={[
-                styles.formShell,
-                isCompactScreen ? styles.formShellCompact : null,
-                isTabletScreen ? styles.formShellTablet : null,
-                isLargeTabletScreen ? styles.formShellLargeTablet : null,
-              ]}>
-              <Pressable onPress={collapseSignUpFields}>
-                <View style={styles.socialButtons}>
-                  {showAppleButton ? (
-                    <View style={styles.authButtonWrap}>
-                      <Pressable
-                        accessibilityRole="button"
-                        style={({ pressed }) => [
-                          styles.socialButton,
-                          isCompactScreen ? styles.socialButtonCompact : null,
-                          isTabletScreen ? styles.socialButtonTablet : null,
-                          isLargeTabletScreen ? styles.socialButtonLargeTablet : null,
-                          pressed && !isAppleSubmitting ? styles.buttonPressed : null,
-                          isAppleSubmitting ? styles.buttonDisabled : null,
-                        ]}
-                        onPress={handleApple}
-                        disabled={isAppleSubmitting}>
-                        {isAppleSubmitting ? (
-                          <ActivityIndicator color="#1A2332" />
-                        ) : (
-                          <FontAwesome name="apple" size={23} color="#1A2332" style={styles.appleIcon} />
-                        )}
-                        <AuthText
-                          language={uiLanguage}
-                          variant="caption"
-                          style={[
-                            styles.socialButtonText,
-                            isCompactScreen ? styles.socialButtonTextCompact : null,
-                            isTabletScreen ? styles.socialButtonTextTablet : null,
-                            isLargeTabletScreen ? styles.socialButtonTextLargeTablet : null,
-                          ]}>
-                          {isAppleSubmitting ? copy.appleLoading : copy.apple}
-                        </AuthText>
-                      </Pressable>
-                    </View>
-                  ) : null}
-
-                  <View style={styles.authButtonWrap}>
-                    <Pressable
-                      accessibilityRole="button"
-                      style={({ pressed }) => [
-                        styles.socialButton,
-                        isCompactScreen ? styles.socialButtonCompact : null,
-                        isTabletScreen ? styles.socialButtonTablet : null,
-                        isLargeTabletScreen ? styles.socialButtonLargeTablet : null,
-                        pressed && !isGoogleSubmitting ? styles.buttonPressed : null,
-                        isGoogleSubmitting ? styles.buttonDisabled : null,
-                      ]}
-                      onPress={handleGoogle}
-                      disabled={isGoogleSubmitting}>
-                      <GoogleBadge />
-                      <AuthText
-                        language={uiLanguage}
-                        variant="caption"
-                        style={[
-                          styles.socialButtonText,
-                          isCompactScreen ? styles.socialButtonTextCompact : null,
-                          isTabletScreen ? styles.socialButtonTextTablet : null,
-                          isLargeTabletScreen ? styles.socialButtonTextLargeTablet : null,
-                        ]}>
-                        {isGoogleSubmitting ? copy.googleLoading : copy.google}
-                      </AuthText>
-                    </Pressable>
-                  </View>
-                </View>
-              </Pressable>
-
-              <Pressable onPress={collapseSignUpFields}>
-                <View style={[styles.dividerRow, isCompactScreen ? styles.dividerRowCompact : null]}>
-                  <View style={styles.dividerLine} />
-                  <AuthText language={uiLanguage} variant="caption" style={styles.dividerText}>
-                    {copy.divider}
-                  </AuthText>
-                  <View style={styles.dividerLine} />
-                </View>
-              </Pressable>
-
-              <Animated.View style={modeContentStyle}>
-                <FormField
-                  uiLanguage={uiLanguage}
-                  value={email}
-                  onChangeText={setEmail}
-                  onFocus={handleEmailFocus}
-                  placeholder={copy.email}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  textContentType="emailAddress"
-                  autoComplete="email"
-                  isCompact={isCompactScreen}
-                  isTablet={isTabletScreen}
-                  isLargeTablet={isLargeTabletScreen}
-                />
-
-                {mode === 'signin' ? (
-                    <FormField
-                      uiLanguage={uiLanguage}
-                      value={password}
-                      onChangeText={setPassword}
-                      placeholder={copy.password}
-                      secureTextEntry={!showPassword}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      textContentType="password"
-                      autoComplete="password"
-                      style={styles.fieldSpacing}
-                      isCompact={isCompactScreen}
-                      isTablet={isTabletScreen}
-                      isLargeTablet={isLargeTabletScreen}
-                      trailingAccessory={
-                        <PasswordVisibilityButton
-                          isVisible={showPassword}
-                          onPress={() => setShowPassword((current) => !current)}
-                        />
-                      }
-                    />
-
-                ) : null}
-              </Animated.View>
-
-              <Pressable onPress={collapseSignUpFields}>
-                <View style={styles.footerStack}>
-                  {authError ? (
-                    <AuthText language={uiLanguage} variant="caption" style={styles.errorText}>
-                      {authError}
-                    </AuthText>
-                  ) : null}
-
-                  <View style={styles.authButtonWrap}>
-                    <Pressable
-                      accessibilityRole="button"
-                      style={({ pressed }) => [
-                        styles.ctaButton,
-                        isCompactScreen ? styles.ctaButtonCompact : null,
-                        isTabletScreen ? styles.ctaButtonTablet : null,
-                        isLargeTabletScreen ? styles.ctaButtonLargeTablet : null,
-                        pressed && !isBusy ? styles.buttonPressed : null,
-                        isBusy ? styles.buttonDisabled : null,
-                      ]}
-                      onPress={handleSubmit}
-                      disabled={isBusy}>
-                      {isSubmitting ? <ActivityIndicator color="#FFFFFF" style={styles.ctaSpinner} /> : null}
-                      <AuthText
-                        language={uiLanguage}
-                        variant="caption"
-                        style={[
-                          styles.ctaText,
-                          isCompactScreen ? styles.ctaTextCompact : null,
-                          isTabletScreen ? styles.ctaTextTablet : null,
-                          isLargeTabletScreen ? styles.ctaTextLargeTablet : null,
-                        ]}>
-                        {mode === 'signup' ? copy.submitSignUp : copy.submitSignIn}
-                      </AuthText>
-                    </Pressable>
-                  </View>
-
-                  <Pressable accessibilityRole="button" onPress={() => switchMode(mode === 'signup' ? 'signin' : 'signup')}>
-                    <AuthText
-                      language={uiLanguage}
-                      variant="caption"
-                      style={[
-                        styles.footerText,
-                        isCompactScreen ? styles.footerTextCompact : null,
-                        isTabletScreen ? styles.footerTextTablet : null,
-                        isLargeTabletScreen ? styles.footerTextLargeTablet : null,
-                      ]}>
-                      {mode === 'signup' ? copy.footerSignupPrefix : copy.footerSigninPrefix}
-                      <AuthText language={uiLanguage} variant="caption" style={styles.footerAction}>
-                        {mode === 'signup' ? copy.footerSignupAction : copy.footerSigninAction}
-                      </AuthText>
-                    </AuthText>
-                  </Pressable>
-
-                  <Pressable accessibilityRole="button" onPress={handleContinueAsGuest}>
-                    <AuthText
-                      language={uiLanguage}
-                      variant="caption"
-                      style={[
-                        styles.guestLinkText,
-                        isCompactScreen ? styles.footerTextCompact : null,
-                        isTabletScreen ? styles.footerTextTablet : null,
-                        isLargeTabletScreen ? styles.footerTextLargeTablet : null,
-                      ]}>
-                      {copy.continueGuestPrefix}
-                      <AuthText language={uiLanguage} variant="caption" style={styles.guestLinkUnderline}>
-                        {copy.continueGuestAction}
-                      </AuthText>
-                    </AuthText>
-                  </Pressable>
-
-                  {mode === 'signup' ? (
-                    <AuthText
-                      language={uiLanguage}
-                      variant="caption"
-                      style={[
-                        styles.termsText,
-                        isCompactScreen ? styles.termsTextCompact : null,
-                        isTabletScreen ? styles.termsTextTablet : null,
-                        isLargeTabletScreen ? styles.termsTextLargeTablet : null,
-                      ]}>
-                      {copy.termsPrefix}
-                      <AuthText language={uiLanguage} variant="caption" style={styles.termsAction}>
-                        {copy.termsTerms}
-                      </AuthText>
-                      {copy.termsMiddle}
-                      <AuthText language={uiLanguage} variant="caption" style={styles.termsAction}>
-                        {copy.termsPrivacy}
-                      </AuthText>
-                    </AuthText>
-                  ) : null}
-                </View>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
-  );
-}
-
-function AuthText({
-  language = 'en',
-  variant = 'body',
-  style,
-  ...rest
-}: React.ComponentProps<typeof AppText>) {
-  const iosVariantFace = {
-    title: 'semibold',
-    body: 'regular',
-    caption: 'medium',
-    muted: 'regular',
-  } as const;
-  const androidMatchedFontStyle =
-    Platform.OS === 'android'
-      ? { fontFamily: theme.typography.fontFaces[language][iosVariantFace[variant]] }
-      : null;
-
-  return <AppText {...rest} language={language} variant={variant} style={[androidMatchedFontStyle, style]} />;
-}
-
-function FormField({
-  autoCapitalize,
-  autoComplete,
-  autoCorrect,
-  keyboardType,
-  onChangeText,
-  onFocus,
-  placeholder,
-  secureTextEntry,
-  isCompact,
-  isTablet,
-  isLargeTablet,
-  style,
-  textContentType,
-  trailingAccessory,
-  uiLanguage,
-  value,
-}: {
-  autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
-  autoComplete?: 'email' | 'password' | 'new-password';
-  autoCorrect?: boolean;
-  keyboardType?: 'default' | 'email-address';
-  onChangeText: (value: string) => void;
-  onFocus?: () => void;
-  placeholder: string;
-  secureTextEntry?: boolean;
-  style?: object;
-  textContentType?: 'emailAddress' | 'password' | 'newPassword';
-  trailingAccessory?: React.ReactNode;
-  isCompact?: boolean;
-  isTablet?: boolean;
-  isLargeTablet?: boolean;
-  uiLanguage: 'en' | 'th';
-  value: string;
-}) {
-  return (
-    <View
-      style={[
-        styles.inputShell,
-        isCompact ? styles.inputShellCompact : null,
-        isTablet ? styles.inputShellTablet : null,
-        isLargeTablet ? styles.inputShellLargeTablet : null,
-        style,
+    <AuthPageShell>
+      <View style={styles.backRow}>
+        {emailForm || preview ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={emailForm ? copy.back : copy.close} disabled={isBusy}
+            onPress={() => emailForm ? setEmailForm(emailForm === 'account' ? null : 'account') : router.back()} style={styles.backButton}>
+            <Feather name={emailForm ? 'arrow-left' : 'x'} size={22} color="#202020" />
+          </Pressable>
+        ) : null}
+      </View>
+      <View style={[
+        styles.panel,
+        mode === 'signup' && emailForm === 'account'
+          ? styles.centeredSignupPanel
+          : { marginTop: emailForm ? (mode === 'signup' ? 64 : 8) : Math.max(34, Math.min(72, height * 0.075)) },
       ]}>
-      <ScriptAwareTextInput
-        accessibilityLabel={placeholder}
-        autoCapitalize={autoCapitalize}
-        autoComplete={autoComplete}
-        autoCorrect={autoCorrect}
-        keyboardType={keyboardType}
-        placeholder={placeholder}
-        placeholderTextColor="#B0BFCC"
-        secureTextEntry={secureTextEntry}
-        selectionColor={theme.colors.text}
-        style={[
-          styles.input,
-          isCompact ? styles.inputCompact : null,
-          isTablet ? styles.inputTablet : null,
-          isLargeTablet ? styles.inputLargeTablet : null,
-          uiLanguage === 'th' ? styles.inputThai : styles.inputEnglish,
-        ]}
-        textContentType={textContentType}
-        value={value}
-        onChangeText={onChangeText}
-        onFocus={onFocus}
-      />
-      {trailingAccessory ? <View style={styles.inputAccessory}>{trailingAccessory}</View> : null}
-    </View>
+        <AppText language={uiLanguage} variant="title" style={styles.title} accessibilityRole="header">
+          {emailForm === 'link' ? copy.link : emailForm === 'recovery' ? copy.recovery : emailForm ? `${action} ${copy.withEmail}` : mode === 'signup' ? copy.signupTitle : copy.signinTitle}
+        </AppText>
+        {!emailForm ? (
+          <>
+            <AppText language={uiLanguage} style={styles.subtitle}>{mode === 'signup' ? copy.signupSubtitle : copy.signinSubtitle}</AppText>
+            <Image source={mode === 'signup' ? signupPailin : loginPailin} contentFit="contain" style={styles.pailin} />
+            <View style={styles.buttons}>
+              {showApple ? <AuthButton language={uiLanguage} label={`${action} ${copy.withApple}`} busy={busyAction === 'apple'} disabled={isBusy} onPress={() => void handleSocial('apple')} icon={<FontAwesome name="apple" size={20} color="#202020" />} /> : null}
+              <AuthButton language={uiLanguage} label={`${action} ${copy.withGoogle}`} busy={busyAction === 'google'} disabled={isBusy} onPress={() => void handleSocial('google')} icon={<Image source={googleLogo} style={styles.googleLogo} />} />
+              <AuthButton language={uiLanguage} label={`${action} ${copy.withEmail}`} disabled={isBusy} onPress={() => setEmailForm('account')} icon={<Feather name="mail" size={18} color="#777777" />} />
+            </View>
+          </>
+        ) : (
+          <View style={styles.form}>
+            {emailForm !== 'account' ? <AppText language={uiLanguage} style={styles.subtitle}>{emailForm === 'recovery' ? copy.recoveryHelp : copy.linkHelp}</AppText> : null}
+            <View style={styles.inputShell}>
+              <ScriptAwareTextInput accessibilityLabel={copy.email} placeholder={copy.email} placeholderTextColor="#939393" value={email} onChangeText={setEmail} editable={!isBusy}
+                autoCapitalize="none" autoCorrect={false} keyboardType="email-address" textContentType="emailAddress" autoComplete="email"
+                style={[styles.input, { fontFamily: theme.typography.fontFaces[uiLanguage].regular }]} returnKeyType={showPasswordField ? 'next' : 'go'} onSubmitEditing={showPasswordField ? undefined : () => void handleSubmit()} />
+            </View>
+            {showPasswordField ? (
+              <>
+                <View style={styles.inputShell}>
+                  <ScriptAwareTextInput accessibilityLabel={copy.password} placeholder={copy.password} placeholderTextColor="#939393" value={password} onChangeText={setPassword} editable={!isBusy}
+                    secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false} textContentType="password" autoComplete="password"
+                    style={[styles.input, { fontFamily: theme.typography.fontFaces[uiLanguage].regular }]} returnKeyType="go" onSubmitEditing={() => void handleSubmit()} />
+                  <Pressable accessibilityRole="button" accessibilityLabel={th ? (showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน') : (showPassword ? 'Hide password' : 'Show password')}
+                    onPress={() => setShowPassword(!showPassword)} style={styles.eye}>
+                    <Feather name={showPassword ? 'eye-off' : 'eye'} size={20} color="#939393" />
+                  </Pressable>
+                </View>
+                <Pressable accessibilityRole="button" disabled={isBusy} onPress={() => setEmailForm('recovery')} style={styles.forgot}>
+                  <AppText language={uiLanguage} variant="caption" style={styles.link}>{copy.forgot}</AppText>
+                </Pressable>
+              </>
+            ) : null}
+            <AuthButton primary language={uiLanguage} label={emailForm !== 'account' ? copy.sendLink : mode === 'signup' ? copy.next : th ? copy.signin : 'LOG IN'} busy={busyAction === 'email'} disabled={isBusy} onPress={() => void handleSubmit()} />
+            {showPasswordField ? (
+              <>
+                <View style={styles.divider}><View style={styles.line} /><AppText language={uiLanguage} variant="caption" style={styles.or}>{copy.or}</AppText><View style={styles.line} /></View>
+                <AuthButton language={uiLanguage} label={copy.link} disabled={isBusy} onPress={() => setEmailForm('link')} />
+              </>
+            ) : null}
+          </View>
+        )}
+        {session.authError && !preview ? <AppText language={uiLanguage} variant="caption" style={styles.error}>{localizeSocialAuthError(session.authError, uiLanguage)}</AppText> : null}
+        <Pressable accessibilityRole="button" disabled={isBusy} onPress={switchMode} style={styles.footer}>
+          <AppText language={uiLanguage} variant="caption" style={styles.footerText}>
+            {mode === 'signup' ? copy.member : copy.noAccount}<AppText language={uiLanguage} variant="caption" style={styles.link}>{mode === 'signup' ? copy.signin : copy.signup}</AppText>
+          </AppText>
+        </Pressable>
+        {mode === 'signup' && !emailForm ? <Pressable accessibilityRole="button" disabled={isBusy} onPress={() => void handleGuest()} style={styles.guest}>
+          <AppText language={uiLanguage} variant="caption" style={styles.guestLabel}>{copy.guest}</AppText>
+        </Pressable> : null}
+      </View>
+    </AuthPageShell>
   );
 }
 
-function PasswordVisibilityButton({
-  isVisible,
-  onPress,
-}: {
-  isVisible: boolean;
-  onPress: () => void;
+function AuthButton({ label, language, onPress, icon, primary = false, busy = false, disabled = false }: {
+  label: string; language: 'th' | 'en'; onPress: () => void; icon?: React.ReactNode; primary?: boolean; busy?: boolean; disabled?: boolean;
 }) {
-  return (
-    <Pressable accessibilityRole="button" hitSlop={8} onPress={onPress} style={styles.iconButton}>
-      <MaterialIcons name={isVisible ? 'visibility-off' : 'visibility'} size={20} color="#8899AA" />
-    </Pressable>
-  );
-}
-
-function GoogleBadge() {
-  return <Image source={googleLogoImage} style={styles.googleBadgeImage} contentFit="contain" />;
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled, busy }} onPress={onPress} disabled={disabled} style={[styles.button, primary && styles.primary, disabled && styles.disabled]}>
+    {busy ? <ActivityIndicator size="small" color={primary ? '#FFFFFF' : '#202020'} /> : icon}
+    <AppText language={language} variant="caption" style={[styles.buttonLabel, primary && styles.primaryLabel]}>{label}</AppText>
+  </Pressable>;
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: '#F7FAFD',
-  },
-  contentContainer: {
-    flexGrow: 1,
-    paddingHorizontal: 24,
-  },
-  centerShell: {
-    flexGrow: 1,
-    width: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  centerShellCompact: {
-    justifyContent: 'flex-start',
-  },
-  panel: {
-    width: '100%',
-  },
-  panelTablet: {
-    maxWidth: 520,
-  },
-  panelLargeTablet: {
-    maxWidth: 680,
-  },
-  panelCompact: {},
-  topRow: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  topRowTablet: {
-    alignSelf: 'center',
-    maxWidth: 520,
-  },
-  topRowLargeTablet: {
-    maxWidth: 680,
-  },
-  wordmarkLogo: {
-    width: 142,
-    height: 26,
-  },
-  wordmarkLogoCompact: {
-    width: 128,
-    height: 24,
-  },
-  wordmarkLogoTablet: {
-    width: 176,
-    height: 32,
-  },
-  wordmarkLogoLargeTablet: {
-    width: 210,
-    height: 38,
-  },
-  headerBlock: {
-    marginTop: 18,
-    marginBottom: 14,
-  },
-  headerBlockTablet: {
-    marginTop: 24,
-    marginBottom: 20,
-  },
-  headerBlockLargeTablet: {
-    marginTop: 30,
-    marginBottom: 26,
-  },
-  headerBlockCompact: {
-    marginTop: 14,
-    marginBottom: 10,
-  },
-  headlineLine: {
-    fontSize: 30,
-    lineHeight: 38,
-    fontWeight: '900',
-    color: '#1A2332',
-  },
-  headlineLineCompact: {
-    fontSize: 26,
-    lineHeight: 33,
-  },
-  headlineLineTablet: {
-    fontSize: 42,
-    lineHeight: 52,
-  },
-  headlineLineLargeTablet: {
-    fontSize: 54,
-    lineHeight: 66,
-  },
-  subtitle: {
-    marginTop: 8,
-    color: '#5A6A7E',
-    fontSize: 16,
-    lineHeight: 22,
-    fontWeight: '600',
-  },
-  subtitleCompact: {
-    marginTop: 6,
-    fontSize: 15,
-    lineHeight: 20,
-  },
-  subtitleTablet: {
-    marginTop: 10,
-    fontSize: 20,
-    lineHeight: 27,
-  },
-  subtitleLargeTablet: {
-    marginTop: 12,
-    fontSize: 23,
-    lineHeight: 31,
-  },
-  formShell: {
-    gap: 14,
-  },
-  formShellTablet: {
-    gap: 18,
-  },
-  formShellLargeTablet: {
-    gap: 22,
-  },
-  formShellCompact: {
-    gap: 10,
-  },
-  socialButtons: {
-    gap: 12,
-    marginTop: 6,
-  },
-  authButtonWrap: {
-    position: 'relative',
-  },
-  socialButton: {
-    minHeight: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    borderRadius: 14,
-    borderWidth: 2,
-    borderColor: '#1A2332',
-    backgroundColor: '#BCECFF',
-    paddingHorizontal: 14,
-    boxShadow: '1.75px 1.75px 0px #1A2332',
-  },
-  socialButtonCompact: {
-    minHeight: 50,
-    borderRadius: 12,
-  },
-  socialButtonTablet: {
-    minHeight: 68,
-    borderRadius: 18,
-    paddingHorizontal: 18,
-  },
-  socialButtonLargeTablet: {
-    minHeight: 78,
-    borderRadius: 20,
-    paddingHorizontal: 22,
-  },
-  socialButtonText: {
-    color: '#1A2332',
-    fontWeight: '800',
-    fontSize: 17,
-    lineHeight: 21,
-  },
-  socialButtonTextTablet: {
-    fontSize: 19,
-    lineHeight: 24,
-  },
-  socialButtonTextLargeTablet: {
-    fontSize: 22,
-    lineHeight: 28,
-  },
-  socialButtonTextCompact: {
-    fontSize: 13,
-    lineHeight: 16,
-  },
-  appleIcon: {
-    width: 20,
-    textAlign: 'center',
-    transform: [{ translateY: -2 }],
-  },
-  googleBadgeImage: {
-    width: 20,
-    height: 20,
-    transform: [{ translateY: -1.5 }],
-  },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginVertical: 2,
-  },
-  dividerRowCompact: {
-    marginVertical: 0,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 2,
-    backgroundColor: '#1A2332',
-  },
-  dividerText: {
-    color: '#1A2332',
-    fontSize: 10,
-    lineHeight: 12,
-    fontWeight: '800',
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-  },
-  inputShell: {
-    minHeight: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 13,
-    borderWidth: 2,
-    borderColor: '#1A2332',
-    backgroundColor: '#FFFFFF',
-    paddingLeft: 14,
-    paddingRight: 10,
-    ...createNeoShadow({
-      color: '#1A2332',
-      elevation: 3,
-      offset: 1.75,
-    }),
-  },
-  inputShellCompact: {
-    minHeight: 50,
-    borderRadius: 12,
-  },
-  inputShellTablet: {
-    minHeight: 68,
-    borderRadius: 18,
-    paddingLeft: 18,
-    paddingRight: 14,
-  },
-  inputShellLargeTablet: {
-    minHeight: 78,
-    borderRadius: 20,
-    paddingLeft: 22,
-    paddingRight: 18,
-  },
-  input: {
-    flex: 1,
-    minHeight: 52,
-    color: '#1A2332',
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: Platform.OS === 'android' ? '400' : '600',
-    paddingVertical: 0,
-  },
-  inputCompact: {
-    minHeight: 46,
-    fontSize: 14,
-    lineHeight: 18,
-  },
-  inputTablet: {
-    minHeight: 62,
-    fontSize: 19,
-    lineHeight: 24,
-  },
-  inputLargeTablet: {
-    minHeight: 72,
-    fontSize: 22,
-    lineHeight: 28,
-  },
-  inputEnglish: {
-    fontFamily: theme.typography.fontFaces.en.regular,
-  },
-  inputThai: {
-    fontFamily: theme.typography.fontFaces.th.regular,
-  },
-  inputAccessory: {
-    marginLeft: 8,
-  },
-  iconButton: {
-    width: 28,
-    height: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  fieldSpacing: {
-    marginTop: 12,
-  },
-  errorText: {
-    color: '#1A2332',
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  footerStack: {
-    gap: 14,
-  },
-  ctaButton: {
-    minHeight: 56,
-    marginTop: 2,
-    borderRadius: 14,
-    borderWidth: 2,
-    borderColor: '#1A2332',
-    backgroundColor: '#2563EB',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    boxShadow: '1.75px 1.75px 0px #1A2332',
-  },
-  ctaButtonCompact: {
-    minHeight: 50,
-    borderRadius: 12,
-  },
-  ctaButtonTablet: {
-    minHeight: 68,
-    borderRadius: 18,
-  },
-  ctaButtonLargeTablet: {
-    minHeight: 78,
-    borderRadius: 20,
-  },
-  ctaText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    lineHeight: 18,
-    fontWeight: '900',
-    includeFontPadding: false,
-    textAlign: 'center',
-    textAlignVertical: 'center',
-    transform: [{ translateX: -2 }, { translateY: 2 }],
-  },
-  ctaSpinner: {
-    position: 'absolute',
-    left: 16,
-  },
-  ctaTextCompact: {
-    fontSize: 14,
-    lineHeight: 16,
-  },
-  ctaTextTablet: {
-    fontSize: 19,
-    lineHeight: 24,
-  },
-  ctaTextLargeTablet: {
-    fontSize: 22,
-    lineHeight: 28,
-  },
-  footerText: {
-    marginTop: 2,
-    textAlign: 'center',
-    color: '#7A8998',
-    fontWeight: '600',
-  },
-  footerTextCompact: {
-    marginTop: 0,
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  footerTextTablet: {
-    fontSize: 17,
-    lineHeight: 22,
-  },
-  footerTextLargeTablet: {
-    fontSize: 20,
-    lineHeight: 26,
-  },
-  footerAction: {
-    color: '#1A2332',
-    fontWeight: '800',
-    borderBottomWidth: 1,
-    borderBottomColor: '#1A2332',
-  },
-  guestLinkText: {
-    textAlign: 'center',
-    color: '#7A8998',
-    fontWeight: '500',
-  },
-  guestLinkUnderline: {
-    color: '#7A8998',
-    textDecorationLine: 'underline',
-  },
-  termsText: {
-    textAlign: 'center',
-    color: '#AAB8C5',
-    fontSize: 10,
-    lineHeight: 15,
-    fontWeight: '600',
-  },
-  termsTextCompact: {
-    fontSize: 9,
-    lineHeight: 13,
-  },
-  termsTextTablet: {
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  termsTextLargeTablet: {
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  termsAction: {
-    color: '#AAB8C5',
-    fontSize: 10,
-    lineHeight: 15,
-    fontWeight: '600',
-    textDecorationLine: 'underline',
-  },
-  buttonPressed: {
-    transform: [{ translateX: 1 }, { translateY: 1 }],
-    shadowOffset: {
-      width: 1.75,
-      height: 1.75,
-    },
-  },
-  buttonDisabled: {
-    opacity: 0.72,
-  },
+  backRow: { height: 44, marginLeft: -12 },
+  backButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  panel: { width: '100%', paddingBottom: 80 },
+  centeredSignupPanel: { flexGrow: 1, justifyContent: 'center' },
+  title: { fontSize: 27, lineHeight: 36, fontWeight: '700', textAlign: 'center', color: '#202020' },
+  subtitle: { marginTop: 10, fontSize: 14, lineHeight: 21, textAlign: 'center', color: '#454545' },
+  pailin: { width: 170, height: 136, alignSelf: 'center', marginTop: 22 },
+  buttons: { gap: 12 },
+  button: { minHeight: 50, borderRadius: 10, borderWidth: 1.5, borderColor: '#202020', backgroundColor: '#FFFFFF', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 10, boxShadow: '2px 2px 0px #202020' },
+  buttonLabel: { fontSize: 14, lineHeight: 20, fontWeight: '700', color: '#202020', textAlign: 'center' },
+  primary: { backgroundColor: '#2563EB', marginTop: 10 },
+  primaryLabel: { color: '#FFFFFF' },
+  disabled: { opacity: 0.65 },
+  googleLogo: { width: 18, height: 18 },
+  footer: { marginTop: 26, minHeight: 36, justifyContent: 'center' },
+  footerText: { textAlign: 'center', color: '#454545', fontSize: 13, lineHeight: 20 },
+  link: { color: '#1554F6', textDecorationLine: 'underline', fontSize: 13, lineHeight: 20 },
+  guest: { minHeight: 36, justifyContent: 'center', alignSelf: 'center' },
+  guestLabel: { color: '#777777', fontSize: 12, lineHeight: 19, textDecorationLine: 'underline' },
+  form: { gap: 16, marginTop: 30 },
+  inputShell: { flexDirection: 'row', alignItems: 'center', minHeight: 50, borderWidth: 1.5, borderColor: '#202020', borderRadius: 10, backgroundColor: '#FFFFFF', boxShadow: '2px 2px 0px #202020' },
+  input: { flex: 1, minWidth: 0, minHeight: 48, paddingHorizontal: 14, paddingVertical: 10, fontSize: 14, color: '#202020' },
+  eye: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  forgot: { alignSelf: 'flex-end', minHeight: 30, justifyContent: 'center', marginTop: -12, marginBottom: -8 },
+  divider: { flexDirection: 'row', alignItems: 'center', gap: 24, marginVertical: 12 },
+  line: { flex: 1, height: 1, backgroundColor: '#B5B5B5' },
+  or: { fontSize: 10, lineHeight: 15, color: '#777777' },
+  error: { marginTop: 18, color: '#B42318', textAlign: 'center' },
 });

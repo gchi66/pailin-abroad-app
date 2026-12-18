@@ -4,6 +4,7 @@ import { Image, StyleSheet, View, useWindowDimensions } from 'react-native';
 import lightning from '@/assets/images/daily-challenge/challenge-streak-lightning.png';
 import { checkInDailyStreak, fetchDailyStreak, type DailyStreakResponse } from '@/src/api/user';
 import { DailyChallengeCompletionLayout } from '@/src/components/daily-challenge/DailyChallengeCompletionLayout';
+import { DailyChallengeFirstLessonCard } from '@/src/components/daily-challenge/DailyChallengeFirstLessonCard';
 import { StreakWeekRow } from '@/src/components/StreakWeekRow';
 import { AppText } from '@/src/components/ui/AppText';
 import { Button } from '@/src/components/ui/Button';
@@ -13,9 +14,10 @@ import { placementColors } from '@/src/theme/placement';
 import { theme } from '@/src/theme/theme';
 import type { LessonListItem } from '@/src/types/lesson';
 
-export function DailyChallengeCompletion({ score, language, preview, previewStreak, onContinueLearning, onPathway }: {
+export function DailyChallengeCompletion({ score, language, preview, previewStreak, startingLevel, onContinueLearning, onPathway }: {
   score: number; language: 'en' | 'th'; preview: boolean;
   previewStreak?: DailyStreakResponse;
+  startingLevel?: number;
   onContinueLearning: (target: { lesson: LessonListItem; started: boolean } | null) => void; onPathway: () => void;
 }) {
   const [loadedStreakStats, setStreakStats] = useState<DailyStreakResponse | null>(null);
@@ -58,14 +60,14 @@ export function DailyChallengeCompletion({ score, language, preview, previewStre
 
   useEffect(() => {
     let active = true;
-    loadPaidResumeLesson()
+    loadPaidResumeLesson({ startingLevel })
       .then((target) => { if (active) setNextLesson(target); })
       .catch((error) => {
         console.warn('[daily-challenge] next pathway lesson failed', error);
         if (active) setNextLesson(null);
       });
     return () => { active = false; };
-  }, []);
+  }, [startingLevel]);
 
   const lesson = nextLesson?.lesson;
   const checkpoint = lesson && [lesson.title, lesson.title_th].some((value) => String(value ?? '').toLowerCase().includes('checkpoint'));
@@ -73,6 +75,7 @@ export function DailyChallengeCompletion({ score, language, preview, previewStre
     ? `${lesson.level}.${lesson.lesson_order}` : null;
   const primaryCopy = nextLesson === undefined
     ? th ? 'กำลังค้นหาบทเรียน…' : 'FINDING NEXT LESSON…'
+    : nextLesson?.firstLesson ? th ? 'เริ่มบทเรียนแรกของฉัน →' : 'BEGIN MY FIRST LESSON →'
     : lesson && checkpoint ? th ? 'ไปที่บททบทวน' : 'GO TO CHECKPOINT'
     : lessonNumber ? th ? `ไปที่บทเรียน ${lessonNumber}` : `GO TO LESSON ${lessonNumber}`
     : th ? 'ดูบทเรียน' : 'EXPLORE LESSONS';
@@ -87,6 +90,7 @@ export function DailyChallengeCompletion({ score, language, preview, previewStre
       {streakError ? <Pressable accessibilityRole="button" onPress={() => { setStreakError(false); setStreakRetry(value => value + 1); }} style={s.retry}><AppText language={language} style={s.retryText}>{th ? 'ลองอีกครั้ง' : 'RETRY STREAK UPDATE'}</AppText></Pressable> : null}
       <StreakWeekRow language={language} streak={streakStats} challengeCompleted />
     </View>
+    {nextLesson?.firstLesson ? <DailyChallengeFirstLessonCard lesson={nextLesson.lesson} language={language} /> : null}
     <View style={s.footer} onLayout={({ nativeEvent }) => recordSpacing('footerTop', nativeEvent.layout.y)}>
       <Button disabled={nextLesson === undefined} language={language} title={primaryCopy} onPress={() => onContinueLearning(nextLesson ?? null)} style={s.button} textStyle={s.buttonText} />
       <Pressable accessibilityRole="button" onPress={onPathway} style={s.pathway}>

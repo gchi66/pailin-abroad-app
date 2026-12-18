@@ -6,7 +6,7 @@ import {
 } from 'expo-audio';
 import { Image } from 'expo-image';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, AppState, Easing, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, AppState, Easing, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import audioRedoImage from '@/assets/images/speaking-coach/audio-redo.png';
@@ -31,6 +31,7 @@ import { AppText } from '@/src/components/ui/AppText';
 import { SpeakingCoachLoader } from '@/src/components/speaking/SpeakingCoachLoader';
 import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
 import { waitForAudioLoaded } from '@/src/lib/audio-playback';
+import { DAILY_CHALLENGE_AUDIO_TIMEOUT_MS } from '@/src/lib/daily-challenge-audio';
 import { createAudioPlaybackGate } from '@/src/lib/audio-playback-gate';
 import { activatePlaybackAudioSession } from '@/src/lib/audio-session';
 import { theme } from '@/src/theme/theme';
@@ -115,7 +116,10 @@ export function DailyChallengeSpeakingQuestion({ item, language, onSubmit, simul
   useEffect(() => () => { onCaptureBusyChange?.(false); }, [onCaptureBusyChange]);
   // Keep a paused prompt from asynchronously deactivating the session while
   // the recorder is taking ownership of it.
-  const promptPlayer = useAudioPlayer(item.prompt_audio_url, { keepAudioSessionActive: true });
+  const [promptLoading, setPromptLoading] = useState(false);
+  const promptNeedsReload = useRef(false);
+  useEffect(() => { promptNeedsReload.current = false; }, [item.prompt_audio_url]);
+  const promptPlayer = useAudioPlayer(item.prompt_audio_url, { downloadFirst: true, keepAudioSessionActive: true });
   const promptStatus = useAudioPlayerStatus(promptPlayer);
   const recordedPlayer = useAudioPlayer(recordedUri, { keepAudioSessionActive: true });
   const recordedStatus = useAudioPlayerStatus(recordedPlayer);
@@ -208,17 +212,40 @@ export function DailyChallengeSpeakingQuestion({ item, language, onSubmit, simul
     }
   };
   const playPrompt = () => {
-    if (transition.current || phase === 'recording') return;
+    if (transition.current || phase === 'recording' || promptLoading || !item.prompt_audio_url) return;
     return playbackGate.run(async (isCurrent) => {
+      let stage = 'playback-session';
       try {
         recordedPlayer.pause();
         if (promptStatus.playing) { promptPlayer.pause(); return; }
+        setPromptLoading(true);
         await activatePlaybackAudioSession();
         if (!isCurrent()) return;
-        if (!await waitForAudioLoaded(promptPlayer, isCurrent)) return;
+        if (promptNeedsReload.current) {
+          stage = 'reload';
+          promptPlayer.replace(item.prompt_audio_url);
+          promptNeedsReload.current = false;
+        }
+        stage = 'load';
+        if (!await waitForAudioLoaded(promptPlayer, isCurrent, DAILY_CHALLENGE_AUDIO_TIMEOUT_MS)) return;
+        stage = 'play';
         if (promptStatus.didJustFinish || (promptStatus.duration > 0 && promptStatus.currentTime >= promptStatus.duration - 0.05)) await promptPlayer.seekTo(0);
         if (isCurrent()) promptPlayer.play();
-      } catch { if (isCurrent()) Alert.alert('Audio unavailable'); }
+      } catch (cause) {
+        if (isCurrent()) {
+          promptNeedsReload.current = true;
+          console.warn('[daily-challenge] prompt audio failed', {
+            item_id: item.id, practice_type: item.practice_type, platform: Platform.OS, stage,
+            error: cause instanceof Error ? cause.message : String(cause),
+          });
+          Alert.alert(tr('Audio unavailable', 'เล่นเสียงไม่ได้'), tr(
+            'Check your connection and tap Pailin’s audio button to try again. You can also choose “I can’t record right now” to replace this question.',
+            'ตรวจสอบการเชื่อมต่อแล้วแตะปุ่มเสียงของไพลินเพื่อลองอีกครั้ง หรือเลือก “ตอนนี้ฉันบันทึกเสียงไม่ได้” เพื่อเปลี่ยนคำถาม',
+          ));
+        }
+      } finally {
+        if (mounted.current) setPromptLoading(false);
+      }
     });
   };
   const playRecording = () => {
@@ -310,8 +337,8 @@ export function DailyChallengeSpeakingQuestion({ item, language, onSubmit, simul
         <AppText variant="title" style={styles.pronunciationEnglish}>{item.prompt_en}</AppText>
         {item.prompt_th ? <AppText language="th" variant="caption" style={styles.pronunciationThai}>{item.prompt_th}</AppText> : null}
         <View style={styles.playbackRow}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Play Pailin" disabled={!item.prompt_audio_url} onPress={() => void playPrompt()} style={styles.playbackPill}>
-            <Image source={promptStatus.playing ? pauseBlueImage : playBlueImage} contentFit="contain" style={styles.playbackIcon} /><AppText variant="caption" style={styles.playbackLabel}>Pailin</AppText>
+          <Pressable accessibilityRole="button" accessibilityLabel="Play Pailin" accessibilityState={{ busy: promptLoading }} disabled={!item.prompt_audio_url || promptLoading} onPress={() => void playPrompt()} style={styles.playbackPill}>
+            {promptLoading ? <ActivityIndicator size="small" color={practiceColors.checkButton} /> : <Image source={promptStatus.playing ? pauseBlueImage : playBlueImage} contentFit="contain" style={styles.playbackIcon} />}<AppText variant="caption" style={styles.playbackLabel}>Pailin</AppText>
           </Pressable>
           {hasResult && recordedUri ? <Pressable accessibilityRole="button" accessibilityLabel="Play your recording" onPress={() => void playRecording()} style={styles.playbackPill}>
             <Image source={recordedStatus.playing ? pauseRedImage : playRedImage} contentFit="contain" style={styles.playbackIcon} /><AppText variant="caption" style={styles.playbackLabel}>You</AppText>
@@ -319,7 +346,7 @@ export function DailyChallengeSpeakingQuestion({ item, language, onSubmit, simul
         </View>
       </View> : item.practice_type === 'open' ? <View style={styles.promptCard}>
         <View style={styles.conversationPromptRow}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Play Pailin's question" disabled={!item.prompt_audio_url} onPress={() => void playPrompt()}><Image source={promptStatus.playing ? pauseBlueImage : speakerBlueImage} contentFit="contain" style={styles.conversationAudioIcon} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Play Pailin's question" accessibilityState={{ busy: promptLoading }} disabled={!item.prompt_audio_url || promptLoading} onPress={() => void playPrompt()}>{promptLoading ? <ActivityIndicator size="small" color={practiceColors.checkButton} style={styles.conversationAudioIcon} /> : <Image source={promptStatus.playing ? pauseBlueImage : speakerBlueImage} contentFit="contain" style={styles.conversationAudioIcon} />}</Pressable>
           <AppText variant="title" style={styles.conversationEnglish}>{item.prompt_en}</AppText>
           <View style={styles.conversationAudioSpacer} />
         </View>

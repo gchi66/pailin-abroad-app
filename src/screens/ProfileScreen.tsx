@@ -477,6 +477,8 @@ export function ProfileScreen() {
                 }}
               />
               <Button title={copy.openingPreview} language={uiLanguage} variant="outline" onPress={() => router.push('/opening?preview=1')} />
+              <Button title={uiLanguage === 'th' ? 'ตัวอย่างหน้าสมัคร / เข้าสู่ระบบ' : 'Preview signup / login'} language={uiLanguage} variant="outline" onPress={() => router.push('/auth-preview')} />
+              <Button title={uiLanguage === 'th' ? 'ตัวอย่างหน้าได้รับอีเมลแล้ว' : 'Preview “You’ve got mail”'} language={uiLanguage} variant="outline" onPress={() => router.push('/email-confirmation-preview')} />
               <Button title={copy.onboardingPreview} language={uiLanguage} variant="outline" onPress={() => router.push('/onboarding?devtools=1')} />
               <Button title={copy.placementPreview} language={uiLanguage} variant="outline" onPress={() => router.push('/placement-entry')} />
               {[1, 2, 5, 6, 9].map((level) => <Button key={`placement-result-${level}`} title={uiLanguage === 'th' ? `ตัวอย่างผลวัดระดับ — เลเวล ${level}` : `Placement result preview — Level ${level}`} language={uiLanguage} variant="outline" onPress={() => router.push(`/placement-result-preview?level=${level}` as Href)} />)}

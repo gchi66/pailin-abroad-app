@@ -28,6 +28,8 @@ import { supabase } from '@/src/lib/supabase';
 import { deactivatePushDevice, setPushNotificationSession } from '@/src/lib/push-device-sync';
 import { registerForPushNotifications } from '@/src/lib/push-registration';
 import { posthog } from '@/src/config/posthog';
+import { APPLE_SIGN_IN_FAILED, APPLE_SIGN_IN_UNAVAILABLE, isAppleSignInCancelled } from '@/src/lib/apple-auth-errors';
+import { GOOGLE_SIGN_IN_FAILED, GOOGLE_SIGN_IN_UNAVAILABLE, GOOGLE_PLAY_SERVICES_UNAVAILABLE } from '@/src/lib/social-auth-errors';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -1140,6 +1142,7 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
 
   const signInWithApple = async () => {
     const appleSignInStartedAt = Date.now();
+    setAuthError(null);
     try {
       guestConversionPendingRef.current = isGuestMode || Boolean(guestRevenueCatUserId);
       guestConversionShouldCarryMembershipRef.current =
@@ -1149,7 +1152,7 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
       const isAvailable = await AppleAuthentication.isAvailableAsync();
       logAuthTiming('apple:isAvailableAsync:completed', availabilityStartedAt, { isAvailable });
       if (!isAvailable) {
-        const message = 'Sign in with Apple is not available on this device.';
+        const message = APPLE_SIGN_IN_UNAVAILABLE;
         setAuthError(message);
         return { error: message };
       }
@@ -1186,7 +1189,7 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
       });
 
       if (!credential.identityToken) {
-        const message = 'Missing Apple identity token.';
+        const message = APPLE_SIGN_IN_FAILED;
         setAuthError(message);
         return { error: message };
       }
@@ -1202,8 +1205,8 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
       });
 
       if (error) {
-        setAuthError(error.message);
-        return { error: error.message };
+        setAuthError(APPLE_SIGN_IN_FAILED);
+        return { error: APPLE_SIGN_IN_FAILED };
       }
 
       const displayName = getAppleDisplayName(credential);
@@ -1217,19 +1220,15 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
       logAuthTiming('apple:flow:success', appleSignInStartedAt);
       return { error: null };
     } catch (error) {
-      if (
-        typeof error === 'object' &&
-        error !== null &&
-        'code' in error &&
-        error.code === 'ERR_REQUEST_CANCELED'
-      ) {
+      if (isAppleSignInCancelled(error)) {
+        setAuthError(null);
         return { error: null };
       }
 
       const message = error instanceof Error ? error.message : 'Apple sign-in did not complete.';
-      setAuthError(message);
+      setAuthError(APPLE_SIGN_IN_FAILED);
       logAuthTiming('apple:flow:error', appleSignInStartedAt, { message });
-      return { error: message };
+      return { error: APPLE_SIGN_IN_FAILED };
     }
   };
 
@@ -1278,6 +1277,7 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
 
   const signInWithGoogle = async () => {
     const googleSignInStartedAt = Date.now();
+    setAuthError(null);
     guestConversionPendingRef.current = isGuestMode || Boolean(guestRevenueCatUserId);
     guestConversionShouldCarryMembershipRef.current =
       guestConversionPendingRef.current && hasRevenueCatFullAccess(revenueCatCustomerInfo);
@@ -1285,10 +1285,7 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
 
     if (Platform.OS === 'ios' || Platform.OS === 'android') {
       if (!configureGoogleSignIn()) {
-        const message =
-          Platform.OS === 'ios'
-            ? 'Google sign-in is not configured for iOS.'
-            : 'Google sign-in is not configured for Android.';
+        const message = GOOGLE_SIGN_IN_UNAVAILABLE;
         setAuthError(message);
         return { error: message };
       }
@@ -1302,7 +1299,7 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
           });
 
           if (!playServicesAvailable) {
-            const message = 'Google Play Services are not available on this device.';
+            const message = GOOGLE_PLAY_SERVICES_UNAVAILABLE;
             setAuthError(message);
             return { error: message };
           }
@@ -1320,7 +1317,7 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
 
         const idToken = response.data.idToken;
         if (!idToken) {
-          const message = 'Missing Google identity token.';
+          const message = GOOGLE_SIGN_IN_FAILED;
           logAuth('google:native:missingIdToken');
           setAuthError(message);
           return { error: message };
@@ -1355,8 +1352,8 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
             return { error: null };
           }
           logAuth('google:native:signInWithIdToken:error', error.message);
-          setAuthError(error.message);
-          return { error: error.message };
+          setAuthError(GOOGLE_SIGN_IN_FAILED);
+          return { error: GOOGLE_SIGN_IN_FAILED };
         }
 
         setAuthError(null);
@@ -1366,7 +1363,7 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
       } catch (error) {
         if (isErrorWithCode(error)) {
           if (error.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
-            const message = 'Google Play Services are not available on this device.';
+            const message = GOOGLE_PLAY_SERVICES_UNAVAILABLE;
             setAuthError(message);
             return { error: message };
           }
@@ -1385,89 +1382,96 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
           return { error: null };
         }
         logAuth('google:native:error', message);
-        setAuthError(message);
+        setAuthError(GOOGLE_SIGN_IN_FAILED);
         logAuthTiming('google:native:flow:error', googleSignInStartedAt, { message });
-        return { error: message };
+        return { error: GOOGLE_SIGN_IN_FAILED };
       }
     }
 
-    logAuth('google:start', { redirectTo });
-    const oauthUrlStartedAt = Date.now();
-    const { data, error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: {
-        redirectTo,
-        skipBrowserRedirect: true,
-        queryParams: {
-          access_type: 'offline',
-          prompt: 'consent',
+    try {
+      logAuth('google:start', { redirectTo });
+      const oauthUrlStartedAt = Date.now();
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo,
+          skipBrowserRedirect: true,
+          queryParams: {
+            access_type: 'offline',
+            prompt: 'consent',
+          },
         },
-      },
-    });
-    logAuthTiming('google:signInWithOAuth:completed', oauthUrlStartedAt, {
-      hasError: Boolean(error),
-    });
+      });
+      logAuthTiming('google:signInWithOAuth:completed', oauthUrlStartedAt, {
+        hasError: Boolean(error),
+      });
 
-    if (error) {
-      if (isSilentAuthTransportError(error.message)) {
-        logAuth('google:signInWithOAuth:silentTransportError', error.message);
-        setAuthError(null);
-        return { error: null };
-      }
-      logAuth('google:signInWithOAuth:error', error.message);
-      setAuthError(error.message);
-      return { error: error.message };
-    }
-
-    const authUrl = data?.url;
-    logAuth('google:signInWithOAuth:urlReady', Boolean(authUrl));
-    if (!authUrl) {
-      const message = 'Missing Google sign-in URL.';
-      logAuth('google:missingUrl');
-      setAuthError(message);
-      return { error: message };
-    }
-
-    const browserAuthStartedAt = Date.now();
-    const result = await WebBrowser.openAuthSessionAsync(authUrl, redirectTo);
-    logAuth('google:openAuthSessionAsync:result', {
-      type: result.type,
-      elapsedMs: getElapsedMs(browserAuthStartedAt),
-    });
-    if (result.type === 'success') {
-      try {
-        const sessionCreationStartedAt = Date.now();
-        await createSessionFromUrl(result.url);
-        logAuthTiming('google:createSessionFromUrl:completed', sessionCreationStartedAt);
-        setAuthError(null);
-        logAuth('google:success');
-        logAuthTiming('google:web:flow:success', googleSignInStartedAt);
-        return { error: null };
-      } catch (sessionError) {
-        const message = sessionError instanceof Error ? sessionError.message : 'Could not establish session.';
-        if (isSilentAuthTransportError(message)) {
-          logAuth('google:sessionError:silentTransportError', message);
+      if (error) {
+        if (isSilentAuthTransportError(error.message)) {
+          logAuth('google:signInWithOAuth:silentTransportError', error.message);
           setAuthError(null);
-          logAuthTiming('google:web:flow:silentTransportError', googleSignInStartedAt, { message });
           return { error: null };
         }
-        logAuth('google:sessionError', message);
+        logAuth('google:signInWithOAuth:error', error.message);
+        setAuthError(GOOGLE_SIGN_IN_FAILED);
+        return { error: GOOGLE_SIGN_IN_FAILED };
+      }
+
+      const authUrl = data?.url;
+      logAuth('google:signInWithOAuth:urlReady', Boolean(authUrl));
+      if (!authUrl) {
+        const message = GOOGLE_SIGN_IN_FAILED;
+        logAuth('google:missingUrl');
         setAuthError(message);
-        logAuthTiming('google:web:flow:error', googleSignInStartedAt, { message });
         return { error: message };
       }
-    }
 
-    if (result.type === 'cancel' || result.type === 'dismiss') {
-      logAuth('google:cancelled', result.type);
-      return { error: null };
-    }
+      const browserAuthStartedAt = Date.now();
+      const result = await WebBrowser.openAuthSessionAsync(authUrl, redirectTo);
+      logAuth('google:openAuthSessionAsync:result', {
+        type: result.type,
+        elapsedMs: getElapsedMs(browserAuthStartedAt),
+      });
+      if (result.type === 'success') {
+        try {
+          const sessionCreationStartedAt = Date.now();
+          await createSessionFromUrl(result.url);
+          logAuthTiming('google:createSessionFromUrl:completed', sessionCreationStartedAt);
+          setAuthError(null);
+          logAuth('google:success');
+          logAuthTiming('google:web:flow:success', googleSignInStartedAt);
+          return { error: null };
+        } catch (sessionError) {
+          const message = sessionError instanceof Error ? sessionError.message : 'Could not establish session.';
+          if (isSilentAuthTransportError(message)) {
+            logAuth('google:sessionError:silentTransportError', message);
+            setAuthError(null);
+            logAuthTiming('google:web:flow:silentTransportError', googleSignInStartedAt, { message });
+            return { error: null };
+          }
+          logAuth('google:sessionError', message);
+          setAuthError(GOOGLE_SIGN_IN_FAILED);
+          logAuthTiming('google:web:flow:error', googleSignInStartedAt, { message });
+          return { error: GOOGLE_SIGN_IN_FAILED };
+        }
+      }
 
-    const message = 'Google sign-in did not complete.';
-    logAuth('google:incomplete');
-    setAuthError(message);
-    logAuthTiming('google:web:flow:error', googleSignInStartedAt, { message });
-    return { error: message };
+      if (result.type === 'cancel' || result.type === 'dismiss') {
+        logAuth('google:cancelled', result.type);
+        return { error: null };
+      }
+
+      const message = 'Google sign-in did not complete.';
+      logAuth('google:incomplete');
+      setAuthError(GOOGLE_SIGN_IN_FAILED);
+      logAuthTiming('google:web:flow:error', googleSignInStartedAt, { message });
+      return { error: GOOGLE_SIGN_IN_FAILED };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Google sign-in did not complete.';
+      logAuth('google:web:error', message);
+      setAuthError(GOOGLE_SIGN_IN_FAILED);
+      return { error: GOOGLE_SIGN_IN_FAILED };
+    }
   };
 
   const continueAsGuest = useCallback(async () => {

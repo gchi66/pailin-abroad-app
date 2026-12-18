@@ -33,7 +33,7 @@ export function selectPathwayResumeRow(pathwayRows: PathwayLessonRow[], lessonEn
   return pathwayRows.find((row) => row.state === 'available') ?? null;
 }
 
-export async function loadPaidResumeLesson(): Promise<{ lesson: LessonListItem; started: boolean } | null> {
+export async function loadPaidResumeLesson(options: { startingLevel?: number; firstTimePreview?: boolean } = {}): Promise<{ lesson: LessonListItem; started: boolean; firstLesson: boolean } | null> {
   const [lessons, progress, engagementRows] = await Promise.all([
     getLessonsIndex().then((rows) => rows.length > 0 ? rows : fetchUserPathwayLessons()).catch(() => fetchUserPathwayLessons()),
     fetchUserCompletedLessons(),
@@ -50,6 +50,11 @@ export async function loadPaidResumeLesson(): Promise<{ lesson: LessonListItem; 
     .filter((lesson) => typeof lesson.id === 'string' && lesson.id.trim().length > 0)
     .sort(comparePathwayLessons)
     .map((lesson) => ({ lesson, state: completedIds.has(lesson.id) ? 'completed' : 'available' }));
+  const firstLesson = options.firstTimePreview === true || (options.startingLevel !== undefined && progress.length === 0 && Object.keys(engagements).length === 0);
+  if (firstLesson && options.startingLevel !== undefined) {
+    const lesson = rows.find((row) => row.lesson.level === options.startingLevel && row.lesson.lesson_order === 1)?.lesson;
+    return lesson ? { lesson, started: false, firstLesson: true } : null;
+  }
   const resume = selectPathwayResumeRow(rows, engagements);
-  return resume ? { lesson: resume.lesson, started: Boolean(engagements[resume.lesson.id]) } : null;
+  return resume ? { lesson: resume.lesson, started: Boolean(engagements[resume.lesson.id]), firstLesson } : null;
 }

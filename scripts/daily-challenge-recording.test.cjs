@@ -83,13 +83,15 @@ test('stopping answer feedback drains activation and prevents a late sound', asy
 
 // Exercise the screen's actual handlers with native audio mocked. Hardware
 // activation itself still needs a physical iPhone check.
-function speaking({ permission = true, beforeRecord = async () => {}, prepare = async () => {}, playback = async () => {}, simulated = false, onSubmit = async () => {}, onRetry = () => {}, answer = null, attemptNumber = 1 } = {}) {
+function speaking({ loadPrompt = async () => true, permission = true, beforeRecord = async () => {}, prepare = async () => {}, playback = async () => {}, simulated = false, onSubmit = async () => {}, onRetry = () => {}, answer = null, attemptNumber = 1 } = {}) {
   const calls = [];
   const alerts = [];
   const cleanups = [];
   const state = [];
   const appState = { currentState: 'active' };
   const hooks = [];
+  const effectDeps = new Map();
+  const playerOptions = [];
   let cursor = 0;
   const react = {
     createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
@@ -100,9 +102,16 @@ function speaking({ permission = true, beforeRecord = async () => {}, prepare = 
       if (!(index in hooks)) hooks[index] = initial;
       return [hooks[index], value => { hooks[index] = typeof value === 'function' ? value(hooks[index]) : value; state.push(hooks[index]); }];
     },
-    useEffect: fn => { cleanups.push(fn()); },
+    useEffect: (fn, deps) => {
+      const index = cursor++;
+      const previous = effectDeps.get(index);
+      if (!previous || !deps || deps.some((value, i) => value !== previous[i])) {
+        effectDeps.set(index, deps);
+        cleanups.push(fn());
+      }
+    },
   };
-  const player = { pause: () => calls.push('pause'), play: () => calls.push('play'), seekTo: async () => {} };
+  const player = { pause: () => calls.push('pause'), play: () => calls.push('play'), seekTo: async () => {}, replace: () => calls.push('reload') };
   const recorder = {
     uri: 'file:///recording.wav',
     prepareToRecordAsync: async () => { calls.push('prepare'); await prepare(); },
@@ -115,7 +124,7 @@ function speaking({ permission = true, beforeRecord = async () => {}, prepare = 
     if (name === 'expo-audio') return {
       RecordingPresets: { HIGH_QUALITY: { ios: {} } }, IOSOutputFormat: { LINEARPCM: 'pcm' }, AudioQuality: { HIGH: 1 },
       useAudioRecorder: () => recorder, useAudioRecorderState: () => ({ durationMillis: 2000 }),
-      useAudioPlayer: () => player, useAudioPlayerStatus: () => ({}),
+      useAudioPlayer: (source, options) => { playerOptions.push({ source, options }); return player; }, useAudioPlayerStatus: () => ({}),
       requestRecordingPermissionsAsync: async () => { calls.push('permission'); return { granted: permission }; },
       setAudioModeAsync: async mode => { assert.equal(mode.allowsRecording, true); calls.push('mode'); },
       setIsAudioActiveAsync: async () => { throw new Error('Redundant manual activation'); },
@@ -123,7 +132,8 @@ function speaking({ permission = true, beforeRecord = async () => {}, prepare = 
     if (name.endsWith('/SpeakingCoachLoader')) return { SpeakingCoachLoader: function SpeakingCoachLoader() {} };
     if (name.endsWith('/audio-playback-gate')) return { createAudioPlaybackGate };
     if (name.endsWith('/audio-session')) return { activatePlaybackAudioSession: async () => { calls.push('playback-mode'); await playback(); } };
-    if (name.endsWith('/audio-playback')) return { waitForAudioLoaded: async () => true };
+    if (name.endsWith('/audio-playback')) return { waitForAudioLoaded: async (player, current, timeout) => loadPrompt(current, timeout) };
+    if (name.endsWith('/daily-challenge-audio')) return { DAILY_CHALLENGE_AUDIO_TIMEOUT_MS: 60000 };
     if (name.endsWith('/theme')) return { theme: { colors: {}, borderWidths: {}, typography: { fontFaces: { en: {} } } } };
     if (name.endsWith('/PracticeExerciseUI')) return { practiceColors: {}, PracticeAnswerFooter: function PracticeAnswerFooter() {} };
     return {};
@@ -144,7 +154,7 @@ function speaking({ permission = true, beforeRecord = async () => {}, prepare = 
       if (found) return found;
     }
   }
-  return { calls, alerts, state, appState, render, unmount: () => cleanups.forEach(fn => fn?.()),
+  return { calls, alerts, state, appState, playerOptions, render, unmount: () => cleanups.forEach(fn => fn?.()),
     node: label => find(tree, label),
     start: () => find(tree, 'Start recording').props.onPress(),
     retry: () => find(tree, 'Record another attempt').props.onPress(),
@@ -244,4 +254,40 @@ test('retry feedback starts a second recording instead of continuing to the next
   assert.equal(retries, 1);
   assert.equal(continued, 0);
   assert.equal(screen.calls.filter(value => value === 'record').length, 1);
+});
+
+
+test('speaking reference audio downloads first, shows loading, and allows 60 seconds', async () => {
+  const loaded = deferred();
+  let timeout;
+  const screen = speaking({ loadPrompt: async (current, limit) => { timeout = limit; await loaded.promise; return current(); } });
+  assert.equal(screen.playerOptions[0].options.downloadFirst, true);
+  const playing = screen.play();
+  await tick();
+  screen.render();
+  assert.equal(screen.node("Play Pailin's question").props.accessibilityState.busy, true);
+  assert.equal(screen.node("Play Pailin's question").props.disabled, true);
+  assert.equal(timeout, 60000);
+  assert.equal(screen.calls.includes('play'), false);
+  loaded.resolve();
+  await playing;
+  await tick();
+  screen.render();
+  assert.equal(screen.node("Play Pailin's question").props.accessibilityState.busy, false);
+  assert.equal(screen.calls.includes('play'), true);
+});
+
+test('a failed reference clip reloads on the next tap instead of reusing the failed source', async () => {
+  let attempts = 0;
+  const screen = speaking({ loadPrompt: async () => { if (++attempts === 1) throw new Error('network timeout'); return true; } });
+  await screen.play();
+  await tick();
+  screen.render();
+  assert.equal(screen.alerts[0][0], 'Audio unavailable');
+  assert.ok(screen.alerts[0][1].includes('try again'));
+  assert.equal(screen.node("Play Pailin's question").props.disabled, false);
+  await screen.play();
+  await tick();
+  assert.equal(screen.calls.filter(call => call === 'reload').length, 1);
+  assert.equal(screen.calls.filter(call => call === 'play').length, 1);
 });
