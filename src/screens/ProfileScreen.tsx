@@ -20,7 +20,7 @@ import { fetchUserProfile, updateUserPassword } from '@/src/api/user';
 import { ResponsivePageShell } from '@/src/components/ui/ResponsivePageShell';
 import { useAppSession } from '@/src/context/app-session-context';
 import { useUiLanguage } from '@/src/context/ui-language-context';
-import { resolveAvatarSource } from '@/src/lib/avatar';
+import { PRESET_AVATAR_PATHS, resolveAvatarSource } from '@/src/lib/avatar';
 import { theme } from '@/src/theme/theme';
 
 type UiLanguage = 'en' | 'th';
@@ -32,16 +32,7 @@ type ProfileDisplayData = {
   joinedLabel: string;
 };
 
-const AVATAR_OPTIONS = [
-  '/images/characters/avatar1_blue_circle.webp',
-  '/images/characters/avatar2_blue_circle.webp',
-  '/images/characters/avatar3_blue_circle.webp',
-  '/images/characters/avatar4_blue_circle.webp',
-  '/images/characters/avatar5_blue_circle.webp',
-  '/images/characters/avatar6_blue_circle.webp',
-  '/images/characters/avatar7_blue_circle.webp',
-  '/images/characters/avatar8_blue_circle.webp',
-] as const;
+const AVATAR_OPTIONS = PRESET_AVATAR_PATHS;
 
 const isPrivateRelayEmail = (value: string | null | undefined) => {
   if (typeof value !== 'string') {
@@ -479,7 +470,8 @@ export function ProfileScreen() {
               <Button title={copy.openingPreview} language={uiLanguage} variant="outline" onPress={() => router.push('/opening?preview=1')} />
               <Button title={uiLanguage === 'th' ? 'ตัวอย่างหน้าสมัคร / เข้าสู่ระบบ' : 'Preview signup / login'} language={uiLanguage} variant="outline" onPress={() => router.push('/auth-preview')} />
               <Button title={uiLanguage === 'th' ? 'ตัวอย่างหน้าได้รับอีเมลแล้ว' : 'Preview “You’ve got mail”'} language={uiLanguage} variant="outline" onPress={() => router.push('/email-confirmation-preview')} />
-              <Button title={copy.onboardingPreview} language={uiLanguage} variant="outline" onPress={() => router.push('/onboarding?devtools=1')} />
+              <Button title={uiLanguage === 'th' ? 'ตัวอย่างพร้อมออกเดินทาง / บอร์ดดิ้งพาส' : 'Preview takeoff / boarding pass'} language={uiLanguage} variant="outline" onPress={() => router.push('/pre-onboarding-preview' as Href)} />
+              <Button title={copy.onboardingPreview} language={uiLanguage} variant="outline" onPress={() => router.push('/onboarding?devtools=1&preflight=skip')} />
               <Button title={copy.placementPreview} language={uiLanguage} variant="outline" onPress={() => router.push('/placement-entry')} />
               {[1, 2, 5, 6, 9].map((level) => <Button key={`placement-result-${level}`} title={uiLanguage === 'th' ? `ตัวอย่างผลวัดระดับ — เลเวล ${level}` : `Placement result preview — Level ${level}`} language={uiLanguage} variant="outline" onPress={() => router.push(`/placement-result-preview?level=${level}` as Href)} />)}
               <Button title={copy.dailyChallengePreview} language={uiLanguage} variant="outline" onPress={() => router.push('/daily-challenge-preview' as Href)} />

@@ -8,7 +8,10 @@ import avatar5 from '@/assets/images/characters/avatar5_blue_circle.webp';
 import avatar6 from '@/assets/images/characters/avatar6_blue_circle.webp';
 import avatar7 from '@/assets/images/characters/avatar7_blue_circle.webp';
 import avatar8 from '@/assets/images/characters/avatar8_blue_circle.webp';
+import avatar9 from '@/assets/images/characters/avatar9_blue_circle.webp';
 import pailinBlueCircle from '@/assets/images/characters/pailin_blue_circle.webp';
+
+export const PRESET_AVATAR_PATHS: string[] = [1, 2, 3, 4, 9, 5, 6, 7, 8].map(number => `/images/characters/avatar${number}_blue_circle.webp`);
 
 const avatarMap: Record<string, ImageSourcePropType> = {
   '/images/characters/avatar1_blue_circle.webp': avatar1,
@@ -35,6 +38,9 @@ const avatarMap: Record<string, ImageSourcePropType> = {
   '/images/characters/avatar8_blue_circle.webp': avatar8,
   '/images/characters/avatar_8.webp': avatar8,
   '/images/characters/avatar_8.png': avatar8,
+  '/images/characters/avatar9_blue_circle.webp': avatar9,
+  '/images/characters/avatar_9.webp': avatar9,
+  '/images/characters/avatar_9.png': avatar9,
   '/images/characters/pailin_blue_circle.webp': pailinBlueCircle,
   // Keep legacy Pailin profile values rendering with the current artwork.
   '/images/pailin_blue_circle_right.webp': pailinBlueCircle,

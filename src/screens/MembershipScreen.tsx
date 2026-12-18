@@ -606,7 +606,7 @@ export function MembershipScreen({ source: sourceOverride }: MembershipScreenPro
       ? false
       : MEMBERSHIP_PROMOTION.enabled;
   const showCloseButton = source !== 'onboarding';
-  const successRoute = source === 'free-account' ? '/(tabs)' : '/placement-entry';
+  const successRoute = source === 'onboarding' ? '/onboarding?landing=1' : source === 'free-account' ? '/(tabs)' : '/placement-entry';
   const closeRoute = '/(tabs)/account';
   const [selectedOption, setSelectedOption] = useState<PaidPlanId>('3-month');
   const [pricingState, setPricingState] = useState<PricingState>(

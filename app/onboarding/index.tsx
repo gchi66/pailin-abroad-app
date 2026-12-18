@@ -1,7 +1,21 @@
-import React from 'react';
+import { useLocalSearchParams } from 'expo-router';
+import React, { useCallback, useState } from 'react';
 
+import { PageLoadingState } from '@/src/components/ui/PageLoadingState';
+import { useAppSession } from '@/src/context/app-session-context';
 import { OnboardingScreen } from '@/src/screens/OnboardingScreen';
+import { PreOnboardingScreen } from '@/src/screens/PreOnboardingScreen';
 
 export default function OnboardingRoute() {
-  return <OnboardingScreen />;
+  const { user, profile, isLoading } = useAppSession();
+  const params = useLocalSearchParams<{ devtools?: string; preflight?: string; landing?: string }>();
+  const [hasFinishedTakeoff, setHasFinishedTakeoff] = useState(false);
+  const handleBackToTakeoff = useCallback(() => setHasFinishedTakeoff(false), []);
+  const handleTakeoffComplete = useCallback(() => setHasFinishedTakeoff(true), []);
+  const skipPreviewTakeoff = profile?.is_admin === true && params.devtools === '1' && params.preflight === 'skip';
+  if (isLoading) return <PageLoadingState />;
+  if (!hasFinishedTakeoff && !skipPreviewTakeoff && params.landing !== '1') {
+    return <PreOnboardingScreen onComplete={handleTakeoffComplete} emailVerified={user?.app_metadata?.provider === 'email'} />;
+  }
+  return <OnboardingScreen onBackToTakeoff={handleBackToTakeoff} />;
 }

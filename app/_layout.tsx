@@ -69,6 +69,7 @@ function AppRouteGate() {
   const isOnOnboardingRoute = pathname === '/onboarding' || pathname.startsWith('/onboarding/');
   const isOnOpeningRoute = pathname === '/opening';
   const isOnMembershipRoute = pathname === '/membership';
+  const isOnPurchaseSuccessRoute = pathname === '/purchase-success';
   const isOnAuthRoute = pathname === '/account/auth';
   const isOnAuthCallbackRoute = pathname === '/auth/callback';
   const isOnEmailConfirmationRoute = pathname === '/email-confirmation';
@@ -90,6 +91,7 @@ function AppRouteGate() {
     !isOnOpeningRoute &&
     !isOnOnboardingRoute &&
     !isOnMembershipRoute &&
+    !isOnPurchaseSuccessRoute &&
     !(isOnAuthCallbackRoute && authError);
   const shouldResolveAuthenticatedEntryRoute =
     !isLoading &&
