@@ -1,7 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BackHandler, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -57,34 +57,51 @@ export function OpeningIntroduction({ language, onLanguageChange, onBack, onComp
   isContinuing: boolean;
 }) {
   const [pageIndex, setPageIndex] = useState(0);
+  const pagerRef = useRef<ScrollView>(null);
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const buttonBottom = Math.max(18, insets.bottom + 10);
-  const page = pages[pageIndex];
-  const copy = page[language];
+  const pageWidth = Math.min(width, 560);
+  const previousPageWidth = useRef(pageWidth);
+  const goToPage = (index: number) => {
+    if (isContinuing) return;
+    setPageIndex(index);
+    pagerRef.current?.scrollTo({ x: index * pageWidth, animated: true });
+  };
+
+  useEffect(() => {
+    // Keep the selected page aligned after a rotation or window resize.
+    if (previousPageWidth.current !== pageWidth) {
+      pagerRef.current?.scrollTo({ x: pageIndex * pageWidth, animated: false });
+      previousPageWidth.current = pageWidth;
+    }
+  }, [pageIndex, pageWidth]);
   const compact = height - insets.top - insets.bottom < 650;
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (!isContinuing) {
-        if (pageIndex > 0) setPageIndex(pageIndex - 1);
+        if (pageIndex > 0) {
+          setPageIndex(pageIndex - 1);
+          pagerRef.current?.scrollTo({ x: (pageIndex - 1) * pageWidth, animated: true });
+        }
         else onBack();
       }
       return true;
     });
     return () => subscription.remove();
-  }, [isContinuing, onBack, pageIndex]);
+  }, [isContinuing, onBack, pageIndex, pageWidth]);
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <StatusBar style="dark" />
-      <View style={[styles.page, { width: Math.min(width, 560) }]}>
+      <View style={[styles.page, { width: pageWidth }]}>
         <View style={styles.header}>
           <MotionPressable
             accessibilityRole="button"
             accessibilityLabel={language === 'th' ? 'กลับ' : 'Back'}
             disabled={isContinuing}
-            onPress={() => pageIndex > 0 ? setPageIndex(pageIndex - 1) : onBack()}
+            onPress={() => pageIndex > 0 ? goToPage(pageIndex - 1) : onBack()}
             style={styles.backButton}>
             <Feather name="arrow-left" size={23} color="#202020" />
           </MotionPressable>
@@ -92,23 +109,38 @@ export function OpeningIntroduction({ language, onLanguageChange, onBack, onComp
         </View>
 
         <ScrollView
-          key={pageIndex}
+          ref={pagerRef}
+          horizontal
+          pagingEnabled
+          directionalLockEnabled
+          bounces={false}
+          scrollEnabled={!isContinuing}
+          showsHorizontalScrollIndicator={false}
           style={{ marginBottom: buttonBottom + 108 }}
-          contentContainerStyle={styles.content}
-          showsVerticalScrollIndicator={false}>
-          <View style={[styles.artwork, { height: Math.min(410, Math.max(200, (height - insets.top - insets.bottom) * 0.49)) }]}>
-            <Image
-              source={page.image}
-              contentFit="contain"
-              style={pageIndex === 2 ? styles.tallIllustration : styles.illustration}
-            />
-          </View>
-          <View style={[styles.copy, compact && styles.compactCopy]} accessibilityLiveRegion="polite">
-            <AppText language={language} variant="title" accessibilityRole="header" style={[styles.title, compact && styles.compactTitle]}>
-              {copy.title}
-            </AppText>
-            <AppText language={language} style={styles.description}>{copy.description}</AppText>
-          </View>
+          onMomentumScrollEnd={event => setPageIndex(Math.max(0, Math.min(pages.length - 1, Math.round(event.nativeEvent.contentOffset.x / pageWidth))))}>
+          {pages.map((page, index) => <ScrollView
+            key={index}
+            style={{ width: pageWidth }}
+            accessibilityElementsHidden={index !== pageIndex}
+            importantForAccessibility={index === pageIndex ? 'auto' : 'no-hide-descendants'}
+            nestedScrollEnabled
+            directionalLockEnabled
+            contentContainerStyle={[styles.content, { paddingTop: compact ? 8 : index === 2 ? 36 : 22 }]}
+            showsVerticalScrollIndicator={false}>
+            <View style={[styles.artwork, { height: Math.min(410, Math.max(200, (height - insets.top - insets.bottom) * 0.49)) }]}>
+              <Image
+                source={page.image}
+                contentFit="contain"
+                style={index === 2 ? styles.tallIllustration : styles.illustration}
+              />
+            </View>
+            <View style={[styles.copy, compact && styles.compactCopy]} accessibilityLiveRegion={index === pageIndex ? 'polite' : 'none'}>
+              <AppText language={language} variant="title" accessibilityRole="header" style={[styles.title, compact && styles.compactTitle]}>
+                {page[language].title}
+              </AppText>
+              <AppText language={language} style={[styles.description, language === 'th' && styles.thaiDescription]}>{page[language].description}</AppText>
+            </View>
+          </ScrollView>)}
         </ScrollView>
 
         <View
@@ -119,9 +151,9 @@ export function OpeningIntroduction({ language, onLanguageChange, onBack, onComp
         </View>
         <OpeningContinueButton
           language={language}
-          label={pageIndex === pages.length - 1 ? (language === 'th' ? 'เริ่มกันเลย!' : 'Let’s get started!') : (language === 'th' ? 'ถัดไป' : 'Next')}
+          label={pageIndex === pages.length - 1 ? (language === 'th' ? 'เริ่มกันเลย!' : 'LET’S GET STARTED!') : (language === 'th' ? 'ถัดไป' : 'NEXT')}
           disabled={isContinuing}
-          onPress={() => pageIndex < pages.length - 1 ? setPageIndex(pageIndex + 1) : onComplete()}
+          onPress={() => pageIndex < pages.length - 1 ? goToPage(pageIndex + 1) : onComplete()}
         />
       </View>
     </View>
@@ -142,6 +174,7 @@ const styles = StyleSheet.create({
   title: { color: '#202020', fontSize: 30, lineHeight: 38, fontWeight: '700', textAlign: 'center' },
   compactTitle: { fontSize: 27, lineHeight: 34 },
   description: { marginTop: 18, maxWidth: 390, color: '#202020', fontSize: 17, lineHeight: 25, textAlign: 'center' },
+  thaiDescription: { width: '88%', maxWidth: 290 },
   dots: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 14 },
   dot: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#E0E1E4' },
   activeDot: { backgroundColor: '#B4EBFF' },

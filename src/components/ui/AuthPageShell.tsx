@@ -15,7 +15,7 @@ export function AuthPageShell({ children }: { children: React.ReactNode }) {
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <StatusBar style="dark" />
-      <View pointerEvents="none" style={[styles.cloudCrop, { top: insets.top, height: artworkHeight * 0.18 }]}>
+      <View pointerEvents="none" style={[styles.cloudCrop, { top: 0, paddingTop: insets.top, height: insets.top + artworkHeight * 0.18 }]}>
         <Image source={clouds} contentFit="fill" style={{ width: '100%', height: artworkHeight * 0.65 }} />
       </View>
       <View pointerEvents="none" style={[styles.cloudCrop, { bottom: 0, height: artworkHeight * 0.16 }]}>

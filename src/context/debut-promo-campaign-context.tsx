@@ -27,6 +27,7 @@ type DebutPromoCampaignState = {
 };
 
 type DebutPromoCampaignContextValue = {
+  showOnboardingPromotion: (preview?: boolean, onContinue?: () => void) => Promise<void>;
   beginBlockingPrompt: () => () => void;
   notifyMeaningfulInteraction: () => void;
   notifyPathwayReady: () => void;
@@ -122,6 +123,10 @@ export function DebutPromoCampaignProvider({ children }: { children: React.React
   const activeUseStartedAtRef = useRef<number | null>(null);
   const backgroundedAtRef = useRef<number | null>(null);
   const isEligibleRef = useRef(false);
+  const popupVisibleRef = useRef(false);
+  const popupOriginRef = useRef<'automatic' | 'onboarding'>('automatic');
+  const popupPreviewRef = useRef(false);
+  const popupContinueRef = useRef<(() => void) | null>(null);
 
   const isEligible =
     !isLoading
@@ -156,7 +161,10 @@ export function DebutPromoCampaignProvider({ children }: { children: React.React
 
     let isMounted = true;
     void registerInitialSession().then((state) => {
-      if (isMounted) setCampaignState(state);
+      if (isMounted && !campaignStateRef.current) {
+        campaignStateRef.current = state;
+        setCampaignState(state);
+      }
     });
     return () => {
       isMounted = false;
@@ -243,6 +251,55 @@ export function DebutPromoCampaignProvider({ children }: { children: React.React
     };
   }, []);
 
+  const navigateToMembership = useCallback(() => {
+    prefetchPricing();
+    const onContinue = popupContinueRef.current;
+    popupContinueRef.current = null;
+    if (onContinue) {
+      onContinue();
+    } else {
+      router.push({
+        pathname: '/membership',
+        params: { source: popupOriginRef.current === 'onboarding' ? 'onboarding' : hasAccount ? 'free-account' : 'guest' },
+      });
+    }
+  }, [hasAccount, router]);
+
+  const showOnboardingPromotion = useCallback(async (preview = false, onContinue?: () => void) => {
+    if (popupVisibleRef.current) return;
+    popupContinueRef.current = onContinue ?? null;
+    if (!isMembershipPromotionActive()) {
+      if (onContinue) {
+        popupContinueRef.current = null;
+        onContinue();
+      } else router.push({ pathname: '/membership', params: { source: 'onboarding' } });
+      return;
+    }
+    // An explicit request bypasses automatic timing and cooldown restrictions.
+    popupVisibleRef.current = true;
+    popupOriginRef.current = 'onboarding';
+    popupPreviewRef.current = preview;
+    if (!preview) {
+      const storedState = await registerInitialSession();
+      const currentState = campaignStateRef.current ?? storedState;
+      const nextState = {
+        ...currentState,
+        impressionCount: currentState.impressionCount + 1,
+        lastShownAt: Date.now(),
+      };
+      campaignStateRef.current = nextState;
+      setCampaignState(nextState);
+      void persistCampaignState(nextState);
+      posthog.capture('debut_promo_popup_shown', {
+        campaign_id: MEMBERSHIP_PROMOTION.campaignId,
+        impression_number: nextState.impressionCount,
+        session_number: nextState.sessionCount,
+        trigger: 'onboarding',
+      });
+    }
+    setIsVisible(true);
+  }, [router]);
+
   useEffect(() => {
     if (
       !isEligible
@@ -282,7 +339,7 @@ export function DebutPromoCampaignProvider({ children }: { children: React.React
       0,
     );
     const timeout = setTimeout(() => {
-      if (!isEligibleRef.current || !PRIMARY_PATHS.has(pathnameRef.current)) return;
+      if (!isEligibleRef.current || !PRIMARY_PATHS.has(pathnameRef.current) || popupVisibleRef.current) return;
 
       const shownAt = Date.now();
       const currentState = campaignStateRef.current;
@@ -295,11 +352,16 @@ export function DebutPromoCampaignProvider({ children }: { children: React.React
       campaignStateRef.current = nextState;
       setCampaignState(nextState);
       void persistCampaignState(nextState);
+      popupVisibleRef.current = true;
+      popupOriginRef.current = 'automatic';
+      popupPreviewRef.current = false;
+      popupContinueRef.current = null;
       setIsVisible(true);
       posthog.capture('debut_promo_popup_shown', {
         campaign_id: MEMBERSHIP_PROMOTION.campaignId,
         impression_number: nextState.impressionCount,
         session_number: nextState.sessionCount,
+        trigger: 'automatic',
       });
     }, delay);
 
@@ -317,23 +379,29 @@ export function DebutPromoCampaignProvider({ children }: { children: React.React
   ]);
 
   const handleDismiss = useCallback(() => {
+    if (!popupVisibleRef.current) return;
+    popupVisibleRef.current = false;
     setIsVisible(false);
     const currentState = campaignStateRef.current;
-    if (!currentState) return;
-    const nextState = { ...currentState, lastDismissedAt: Date.now() };
-    campaignStateRef.current = nextState;
-    setCampaignState(nextState);
-    void persistCampaignState(nextState);
-    posthog.capture('debut_promo_popup_dismissed', {
-      campaign_id: MEMBERSHIP_PROMOTION.campaignId,
-      impression_number: nextState.impressionCount,
-    });
-  }, []);
+    if (currentState && !popupPreviewRef.current) {
+      const nextState = { ...currentState, lastDismissedAt: Date.now() };
+      campaignStateRef.current = nextState;
+      setCampaignState(nextState);
+      void persistCampaignState(nextState);
+      posthog.capture('debut_promo_popup_dismissed', {
+        campaign_id: MEMBERSHIP_PROMOTION.campaignId,
+        impression_number: nextState.impressionCount,
+      });
+    }
+    if (popupOriginRef.current === 'onboarding') navigateToMembership();
+  }, [navigateToMembership]);
 
   const handleViewPlans = useCallback(() => {
+    if (!popupVisibleRef.current) return;
+    popupVisibleRef.current = false;
     setIsVisible(false);
     const currentState = campaignStateRef.current;
-    if (currentState) {
+    if (currentState && !popupPreviewRef.current) {
       const nextState = { ...currentState, viewPlansAt: Date.now() };
       campaignStateRef.current = nextState;
       setCampaignState(nextState);
@@ -343,18 +411,15 @@ export function DebutPromoCampaignProvider({ children }: { children: React.React
         impression_number: nextState.impressionCount,
       });
     }
-    prefetchPricing();
-    router.push({
-      pathname: '/(tabs)/account/membership',
-      params: { source: 'debut-popup' },
-    });
-  }, [router]);
+    navigateToMembership();
+  }, [navigateToMembership]);
 
   const value = useMemo(() => ({
+    showOnboardingPromotion,
     beginBlockingPrompt,
     notifyMeaningfulInteraction,
     notifyPathwayReady,
-  }), [beginBlockingPrompt, notifyMeaningfulInteraction, notifyPathwayReady]);
+  }), [beginBlockingPrompt, notifyMeaningfulInteraction, notifyPathwayReady, showOnboardingPromotion]);
 
   return (
     <DebutPromoCampaignContext.Provider value={value}>

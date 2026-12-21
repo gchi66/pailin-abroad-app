@@ -1,11 +1,13 @@
 import { Feather } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { CommonActions } from 'expo-router/react-navigation';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePostHog } from 'posthog-react-native';
+import Svg, { Path, Rect } from 'react-native-svg';
 
 import skyline1 from '@/assets/images/new-user/onboarding-skyline-1.webp';
 import skyline2 from '@/assets/images/new-user/onboarding-skyline-2.webp';
@@ -21,11 +23,12 @@ import { LanguageToggle } from '@/src/components/ui/LanguageToggle';
 import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
 import { ScriptAwareTextInput } from '@/src/components/ui/ScriptAwareTextInput';
 import { useAppSession } from '@/src/context/app-session-context';
+import { useDebutPromoCampaign } from '@/src/context/debut-promo-campaign-context';
 import { useOnboarding } from '@/src/context/onboarding-context';
 import { useUiLanguage } from '@/src/context/ui-language-context';
 import { PRESET_AVATAR_PATHS, resolveAvatarSource } from '@/src/lib/avatar';
 import { getOnboardingPasswordRules, getOnboardingSteps, OnboardingStep } from '@/src/lib/onboarding-flow';
-import { hasPendingDailyChallengeReturn } from '@/src/lib/pending-daily-challenge-return';
+import { clearPendingDailyChallengeReturn, hasPendingDailyChallengeReturn } from '@/src/lib/pending-daily-challenge-return';
 import { takePendingLessonReturn } from '@/src/lib/pending-lesson-return';
 import { getPlanPackageMap, getRevenueCatOffering, isRevenueCatAvailable } from '@/src/lib/revenuecat';
 import { theme } from '@/src/theme/theme';
@@ -34,8 +37,15 @@ function formatMonthlyPrice(currency: string, price: number) {
   return new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: currency === 'THB' ? 0 : 2 }).format(price);
 }
 
-export function OnboardingScreen({ onBackToTakeoff }: { onBackToTakeoff?: () => void } = {}) {
+export function OnboardingScreen({ onBackToTakeoff, preview: previewMode = false, onPreviewComplete, previewSocialSignup = false }: {
+  onBackToTakeoff?: () => void;
+  preview?: boolean;
+  onPreviewComplete?: () => void;
+  previewSocialSignup?: boolean;
+} = {}) {
   const router = useRouter();
+  const rootNavigation = useNavigation('/');
+  const { showOnboardingPromotion } = useDebutPromoCampaign();
   const params = useLocalSearchParams<{ devtools?: string; landing?: string }>();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -43,9 +53,9 @@ export function OnboardingScreen({ onBackToTakeoff }: { onBackToTakeoff?: () => 
   const { markOnboardingComplete } = useOnboarding();
   const { user, profile, hasMembership, isGuestConversionPending, refreshProfile } = useAppSession();
   const posthog = usePostHog();
-  const preview = params.devtools === '1' && profile?.is_admin === true;
+  const preview = (previewMode || params.devtools === '1') && profile?.is_admin === true;
   const provider = user?.app_metadata?.provider;
-  const skipPassword = !preview && Boolean(provider && provider !== 'email');
+  const skipPassword = preview ? previewSocialSignup : Boolean(provider && provider !== 'email');
   const skipPlan = !preview && (hasMembership || isGuestConversionPending);
   const steps = getOnboardingSteps(skipPassword, skipPlan);
   const [step, setStep] = useState<OnboardingStep>(params.landing === '1' ? 'landing' : steps[0]);
@@ -72,18 +82,18 @@ export function OnboardingScreen({ onBackToTakeoff }: { onBackToTakeoff?: () => 
   const th = uiLanguage === 'th';
   const optionalName = provider === 'apple';
   const copy = th ? {
-    passwordTitle: 'ก่อนอื่น มาดูแล\nบัญชีให้ปลอดภัยกัน!', passwordSubtitle: 'สร้างรหัสผ่านของคุณ',
+    passwordTitle: 'ก่อนอื่น\nมาตั้งรหัสผ่านกัน!', passwordSubtitle: 'เพื่อความปลอดภัยของบัญชีคุณ',
     nameTitle: 'อยากให้ฉัน\nเรียกคุณว่าอะไร?', nameSubtitle: 'เรากำลังจะเป็นเพื่อนร่วมเดินทางกันแล้วนะ!',
-    avatarTitle: 'มาเลือกรูป\nโปรไฟล์ของคุณกัน!', avatarSubtitle: 'เลือกอวตารสำหรับการผจญภัยของคุณ',
-    planTitle: 'อยากร่วมเดินทาง\nกับฉันแบบไหน?', planSubtitle: 'เลือกวิธีเริ่มต้นที่เหมาะกับคุณ!',
+    avatarTitle: 'มาเลือก\nรูปโปรไฟล์กัน!', avatarSubtitle: 'เลือกตัวละครที่เป็นตัวคุณ',
+    planTitle: 'อยากร่วมเดินทาง\nกับฉันแบบไหน?', planSubtitle: 'เลือกแบบที่เหมาะกับคุณได้เลย!',
     newPassword: 'รหัสผ่านใหม่', confirmPassword: 'ยืนยันรหัสผ่าน', nameLabel: 'ชื่อหรือชื่อเล่น', optional: ' (ไม่บังคับ)',
-    ruleLength: 'อย่างน้อย 8 ตัวอักษร', ruleNumber: 'มีตัวเลขและอักขระพิเศษอย่างน้อยอย่างละ 1 ตัว', ruleCases: 'มีตัวอักษรพิมพ์ใหญ่และพิมพ์เล็กอย่างน้อยอย่างละ 1 ตัว',
-    mismatch: 'รหัสผ่านไม่ตรงกัน', invalidPassword: 'กรุณาตั้งรหัสผ่านให้ตรงตามเงื่อนไขทั้งหมด', invalidName: 'กรุณาใส่ชื่อหรือชื่อเล่นของคุณ',
+    ruleLength: 'อย่างน้อย 8 ตัวอักษร', ruleNumber: 'มีตัวเลขและอักขระพิเศษอย่างน้อยอย่างละ 1 ตัว', ruleCases: 'มีตัวพิมพ์ใหญ่และตัวพิมพ์เล็กอย่างน้อยอย่างละ 1 ตัว',
+    match: 'รหัสผ่านตรงกันแล้ว!', mismatch: 'รหัสผ่านไม่ตรงกัน', invalidPassword: 'กรุณาตั้งรหัสผ่านให้ตรงตามเงื่อนไขทั้งหมด', invalidName: 'กรุณาใส่ชื่อหรือชื่อเล่นของคุณ',
     setPassword: 'ตั้งรหัสผ่าน', next: 'ถัดไป', pricing: 'ดูราคา', continue: 'ดำเนินการต่อ', back: 'กลับ', close: 'ปิดตัวอย่าง',
     paid: 'สมาชิกแบบเต็ม', free: 'บัญชีฟรี', from: 'เริ่มต้น', perMonth: '/ เดือน',
-    paidFeatures: ['ฝึกพูดกับ AI', 'เข้าถึงคลังบทเรียนทั้งหมด 250+ บท!', 'เข้าถึง Exercise Bank ทั้งหมด', 'เข้าถึง Topic Library ทั้งหมด', 'สถิติความก้าวหน้าแบบละเอียด'],
+    paidFeatures: ['ฝึกพูดภาษาอังกฤษกับ AI', 'เรียนได้ครบกว่า 200 บทเรียน', 'เข้าถึงแบบฝึกหัดทั้งหมดใน Exercise Bank', 'เข้าถึงทุกหัวข้อใน Topic Library', 'ดูสถิติการเรียนแบบละเอียด'],
     freeFeatures: ['บทเรียนฟรี 16 บท', 'แบบฝึกหัดแนะนำใน Exercise Bank', 'หัวข้อแนะนำใน Topic Library'],
-    accountReady: 'บัญชีพร้อมแล้ว!', landingTitle: 'ใกล้ถึงแล้ว!', landingDescription: 'การผจญภัยในแอลเอของฉันกำลังจะเริ่มขึ้น\nพร้อมกับเส้นทางภาษาอังกฤษของคุณ!',
+    accountReady: 'บัญชีพร้อมใช้งานแล้ว!', landingTitle: 'ใกล้ถึงแอลเอแล้ว!', landingDescription: 'ชีวิตใหม่ของฉันในแอลเอกำลังจะเริ่มขึ้น และคุณก็กำลังจะได้เริ่มเรียนภาษาอังกฤษไปกับฉันแล้ว!',
     saving: 'กำลังบันทึก...', failed: 'บันทึกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง',
   } : {
     passwordTitle: 'First, let’s secure\nyour account!', passwordSubtitle: 'Create your password.',
@@ -92,7 +102,7 @@ export function OnboardingScreen({ onBackToTakeoff }: { onBackToTakeoff?: () => 
     planTitle: 'How would you like\nto join me?', planSubtitle: 'Choose how you’d like to start!',
     newPassword: 'New password', confirmPassword: 'Confirm password', nameLabel: 'Name or Nickname', optional: ' (optional)',
     ruleLength: 'At least 8 characters', ruleNumber: 'At least 1 number and 1 special character', ruleCases: 'At least 1 uppercase and 1 lowercase letter',
-    mismatch: 'Passwords do not match.', invalidPassword: 'Please meet all password requirements.', invalidName: 'Please enter your name or nickname.',
+    match: 'Passwords match!', mismatch: 'Passwords do not match.', invalidPassword: 'Please meet all password requirements.', invalidName: 'Please enter your name or nickname.',
     setPassword: 'SET PASSWORD', next: 'NEXT', pricing: 'SEE PRICING', continue: 'CONTINUE', back: 'Back', close: 'Close preview',
     paid: 'Full Membership', free: 'Free Account', from: 'FROM', perMonth: '/ month',
     paidFeatures: ['AI-guided speaking practice', 'Full lesson library access, 250+ lessons!', 'Full Exercise Bank access', 'Full Topic Library access', 'Detailed stats on your progress'],
@@ -138,25 +148,45 @@ export function OnboardingScreen({ onBackToTakeoff }: { onBackToTakeoff?: () => 
   const handleBack = useCallback(() => {
     if (isSubmitting) return;
     if (stepIndex > 0) goTo(steps[stepIndex - 1]);
-    else if (preview) router.replace('/(tabs)/account/profile');
-    else onBackToTakeoff?.();
+    else if (onBackToTakeoff) onBackToTakeoff();
+    else router.replace(preview ? '/pre-onboarding-preview' : '/onboarding');
   }, [goTo, isSubmitting, onBackToTakeoff, preview, router, stepIndex, steps]);
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { handleBack(); return true; });
     return () => subscription.remove();
   }, [handleBack]);
 
-  const finish = async () => {
-    if (preview) { router.replace('/(tabs)/account/profile'); return; }
-    const returnToDailyChallenge = await hasPendingDailyChallengeReturn();
+  const openMembership = async () => {
+    prefetchPricing();
+    await showOnboardingPromotion(preview, () => {
+      rootNavigation.dispatch(CommonActions.reset({
+        index: 1,
+        routes: [{ name: '(tabs)' }, { name: 'membership', params: { source: 'onboarding' } }],
+      }));
+    });
+  };
+  const finish = async (destination: 'normal' | 'membership' = 'normal') => {
+    if (preview) {
+      if (destination === 'membership') await openMembership();
+      else if (onPreviewComplete) onPreviewComplete();
+      else router.replace('/(tabs)/account/profile');
+      return;
+    }
+    const returnToDailyChallenge = destination === 'normal' && await hasPendingDailyChallengeReturn();
     await completeOnboarding();
     await markOnboardingComplete();
     await refreshProfile();
     posthog.capture('onboarding_completed', { skipped_password_step: skipPassword, skipped_benefits_step: skipPlan });
+    if (destination === 'membership') {
+      await clearPendingDailyChallengeReturn();
+      await takePendingLessonReturn();
+      await openMembership();
+      return;
+    }
     if (returnToDailyChallenge) { router.replace('/daily-challenge'); return; }
-    const destination = await takePendingLessonReturn().catch(() => null);
-    if (destination) {
-      router.replace({ pathname: '/lessons/[id]', params: { id: destination.lessonId, overview: '1', ...(destination.libraryRoute ? { libraryRoute: destination.libraryRoute } : {}) } });
+    const lessonDestination = await takePendingLessonReturn().catch(() => null);
+    if (lessonDestination) {
+      router.replace({ pathname: '/lessons/[id]', params: { id: lessonDestination.lessonId, overview: '1', ...(lessonDestination.libraryRoute ? { libraryRoute: lessonDestination.libraryRoute } : {}) } });
     } else router.replace('/placement-entry');
   };
   const handleNext = async () => {
@@ -187,13 +217,9 @@ export function OnboardingScreen({ onBackToTakeoff }: { onBackToTakeoff?: () => 
         if (plan === 'free') {
           if (!preview) posthog.capture('onboarding_free_plan_chosen');
           goTo('landing');
-        } else if (preview) {
-          // Preview the full sequence without opening a real purchase flow.
-          goTo('landing');
         } else {
-          posthog.capture('onboarding_upgrade_pressed');
-          prefetchPricing();
-          router.push('/membership?source=onboarding');
+          if (!preview) posthog.capture('onboarding_upgrade_pressed');
+          await finish('membership');
         }
       } else await finish();
     } catch (error) { setError(error instanceof Error ? error.message : copy.failed); }
@@ -203,18 +229,24 @@ export function OnboardingScreen({ onBackToTakeoff }: { onBackToTakeoff?: () => 
   const title = currentStep === 'password' ? copy.passwordTitle : currentStep === 'name' ? copy.nameTitle : currentStep === 'avatar' ? copy.avatarTitle : copy.planTitle;
   const subtitle = currentStep === 'password' ? copy.passwordSubtitle : currentStep === 'name' ? copy.nameSubtitle : currentStep === 'avatar' ? copy.avatarSubtitle : copy.planSubtitle;
   const skyline = currentStep === 'password' ? skyline1 : currentStep === 'name' ? skyline2 : currentStep === 'avatar' ? skyline3 : skyline4;
-  const label = isSubmitting ? copy.saving : currentStep === 'password' ? copy.setPassword : currentStep === 'landing' || (currentStep === 'plan' && plan === 'free') ? copy.continue : currentStep === 'plan' ? copy.pricing : copy.next;
+  const label = isSubmitting ? copy.saving : currentStep === 'password' ? copy.setPassword : currentStep === 'landing' ? (th ? 'ไปต่อ' : copy.continue) : currentStep === 'plan' && plan === 'free' ? copy.continue : currentStep === 'plan' ? copy.pricing : copy.next;
   const contentWidth = Math.min(width, 560);
   const skylineHeight = Math.min(contentWidth * 0.27, 130);
   const buttonBottom = Math.max(skylineHeight + 26, insets.bottom + 78, height * 0.155);
   const progress = (stepIndex + 1) / steps.length;
 
   if (currentStep === 'landing') {
-    return <View style={[styles.screen, { paddingTop: insets.top, backgroundColor: '#FFFFFF' }]}>
+    // Continue the ceiling in the source image's coordinates without resizing its body.
+    const ceilingExtension = insets.top * 3032 / Math.max(1, height - insets.top);
+    return <View style={[styles.screen, { backgroundColor: '#E2E0EA' }]}>
       <StatusBar style="dark" />
       <View style={[styles.landingPage, { width: contentWidth }]}>
-        <Image source={landingArtwork} contentFit="fill" style={StyleSheet.absoluteFill} />
-        <View style={styles.landingHeader}><Pressable accessibilityRole="button" accessibilityLabel={copy.back} onPress={handleBack} disabled={isSubmitting} style={styles.backButton}><Feather name="arrow-left" size={22} color="#202020" /></Pressable><LanguageToggle /></View>
+        <Image source={landingArtwork} contentFit="fill" pointerEvents="none" style={[StyleSheet.absoluteFill, { top: insets.top }]} />
+        {insets.top > 0 ? <Svg pointerEvents="none" width="100%" height={insets.top} viewBox={`0 ${-ceilingExtension} 1608 ${ceilingExtension}`} preserveAspectRatio="none" style={styles.landingCeiling}>
+          <Rect x={0} y={-ceilingExtension} width={1608} height={ceilingExtension} fill="#E2E0EA" />
+          <Path d={`M ${623 - ceilingExtension * 0.2875} ${-ceilingExtension} L 623 0 M ${1094.5 + ceilingExtension * 3.9} ${-ceilingExtension} L 1094.5 0`} fill="none" stroke="#000000" strokeWidth={7.5} />
+        </Svg> : null}
+        <View style={[styles.landingHeader, { top: insets.top + 6 }]}><Pressable accessibilityRole="button" accessibilityLabel={copy.back} onPress={handleBack} disabled={isSubmitting} style={styles.backButton}><Feather name="arrow-left" size={22} color="#202020" /></Pressable><LanguageToggle /></View>
         <View style={[styles.landingFooter, { bottom: Math.max(insets.bottom + 20, 30) }]}>
           <View style={styles.landingCard}>
             <View style={styles.badge}><AppText language={uiLanguage} variant="caption" style={styles.badgeText}>✓ {copy.accountReady}</AppText></View>
@@ -232,8 +264,8 @@ export function OnboardingScreen({ onBackToTakeoff }: { onBackToTakeoff?: () => 
     <StatusBar style="dark" />
     <View style={[styles.page, { width: contentWidth }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel={stepIndex === 0 && preview ? copy.close : copy.back} accessibilityState={{ disabled: isSubmitting || (stepIndex === 0 && !preview && !onBackToTakeoff) }} disabled={isSubmitting || (stepIndex === 0 && !preview && !onBackToTakeoff)} onPress={handleBack} style={[styles.backButton, stepIndex === 0 && !preview && !onBackToTakeoff && styles.hidden]}>
-          <Feather name={stepIndex === 0 && preview ? 'x' : 'arrow-left'} size={21} color="#202020" />
+        <Pressable accessibilityRole="button" accessibilityLabel={copy.back} accessibilityState={{ disabled: isSubmitting }} disabled={isSubmitting} onPress={handleBack} style={styles.backButton}>
+          <Feather name="arrow-left" size={21} color="#202020" />
         </Pressable>
         <View style={styles.progressArea} accessible accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: steps.length, now: stepIndex + 1 }}>
           <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${progress * 100}%` }]} /></View>
@@ -251,8 +283,9 @@ export function OnboardingScreen({ onBackToTakeoff }: { onBackToTakeoff?: () => 
             {currentStep === 'password' ? <>
               <PasswordField label={copy.newPassword} value={password} onChangeText={setPassword} visible={showPassword} onToggle={() => setShowPassword(!showPassword)} disabled={isSubmitting} language={uiLanguage} onSubmit={() => confirmationRef.current?.focus()} />
               <PasswordField label={copy.confirmPassword} value={confirmation} onChangeText={setConfirmation} visible={showConfirmation} onToggle={() => setShowConfirmation(!showConfirmation)} disabled={isSubmitting} language={uiLanguage} inputRef={confirmationRef} onSubmit={() => void handleNext()} />
+              {confirmation.length > 0 ? <AppText language={uiLanguage} variant="caption" accessibilityLiveRegion="polite" style={[styles.passwordMatch, { color: rules.matches ? '#2563EB' : '#B42318' }]}>{rules.matches ? copy.match : copy.mismatch}</AppText> : null}
               <View style={styles.rules}>{[{ label: copy.ruleLength, met: rules.length }, { label: copy.ruleNumber, met: rules.numberAndSymbol }, { label: copy.ruleCases, met: rules.letterCases }].map(rule => <View key={rule.label} style={styles.rule}>
-                <Feather name="check-circle" size={14} color={rule.met ? '#45A042' : '#A2A2A2'} /><AppText language={uiLanguage} variant="caption" style={styles.ruleText}>{rule.label}</AppText>
+                <Feather name="check-circle" size={14} color={rule.met ? '#2563EB' : '#D4D4D4'} /><AppText language={uiLanguage} variant="caption" style={styles.ruleText}>{rule.label}</AppText>
               </View>)}</View>
             </> : null}
             {currentStep === 'name' ? <>
@@ -307,7 +340,6 @@ const styles = StyleSheet.create({
   page: { flex: 1, width: '100%' },
   header: { height: 50, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, marginTop: 4 },
   backButton: { width: 32, height: 44, alignItems: 'center', justifyContent: 'center' },
-  hidden: { opacity: 0 },
   progressArea: { flex: 1, marginRight: 10, height: 36, justifyContent: 'center' },
   progressTrack: { height: 8, borderWidth: 1, borderColor: '#202020', borderRadius: 10, overflow: 'hidden', backgroundColor: '#FFFFFF' },
   progressFill: { height: '100%', backgroundColor: '#B4EBFF' },
@@ -324,6 +356,7 @@ const styles = StyleSheet.create({
   input: { flex: 1, minWidth: 0, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, fontSize: 15, fontFamily: theme.typography.fontFaces.en.regular, color: '#202020' },
   eye: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   rules: { gap: 6, marginTop: -8 },
+  passwordMatch: { marginTop: -16, marginBottom: 16, fontSize: 11, lineHeight: 16, fontWeight: '600' },
   rule: { flexDirection: 'row', alignItems: 'flex-start', gap: 7 },
   ruleText: { flex: 1, fontSize: 11, lineHeight: 16, color: '#555555' },
   action: { position: 'absolute', left: 36, right: 36 },
@@ -355,8 +388,9 @@ const styles = StyleSheet.create({
   planPailin: { position: 'absolute', bottom: 0, right: 4, width: 48, height: 70, transform: [{ scaleX: -1 }] },
   error: { marginTop: 18, fontSize: 13, lineHeight: 20, color: '#B42318' },
   landingPage: { flex: 1, backgroundColor: '#2E5999' },
+  landingCeiling: { position: 'absolute', top: 0, left: 0 },
   landingHeader: { position: 'absolute', top: 6, left: 16, right: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  landingFooter: { position: 'absolute', left: 32, right: 32, gap: 30 },
+  landingFooter: { position: 'absolute', left: 36, right: 36, gap: 30 },
   landingCard: { alignSelf: 'center', width: '88%', borderWidth: 1.5, borderColor: '#202020', borderRadius: 9, backgroundColor: '#FFFFFF', paddingTop: 25, paddingBottom: 20, paddingHorizontal: 18, alignItems: 'center', boxShadow: '3px 3px 0px #202020' },
   badge: { position: 'absolute', top: -14, borderWidth: 1, borderColor: '#202020', borderRadius: 20, backgroundColor: '#FFFFFF', paddingHorizontal: 16, paddingVertical: 5 },
   badgeText: { fontSize: 9, lineHeight: 15, color: '#2563EB', fontWeight: '600', letterSpacing: 0.5 },

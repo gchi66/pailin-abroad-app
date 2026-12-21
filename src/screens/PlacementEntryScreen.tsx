@@ -1,117 +1,58 @@
 import React from 'react';
-import { Image, ScrollView, StyleSheet, View } from 'react-native';
+import { Image } from 'expo-image';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
-import pailinAvatar from '@/assets/images/characters/pailin_blue_circle.webp';
-import { PlacementTestIntroCard } from '@/src/components/placement-test/PlacementTestIntroCard';
+import headphonesPailin from '@/assets/images/new-user/placement-test-headphones-pailin.webp';
+import { PlacementButton, PlacementTablet } from '@/src/components/placement-test/PlacementTablet';
 import { AppText } from '@/src/components/ui/AppText';
-import { LanguageToggle } from '@/src/components/ui/LanguageToggle';
-import { ResponsivePageShell } from '@/src/components/ui/ResponsivePageShell';
+import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
 import { useAppSession } from '@/src/context/app-session-context';
 import { useUiLanguage } from '@/src/context/ui-language-context';
 import { posthog } from '@/src/config/posthog';
-import { resolveAvatarSource } from '@/src/lib/avatar';
-import { theme } from '@/src/theme/theme';
-
-const isEmailLike = (value: string | null | undefined) => Boolean(value && /\S+@\S+\.\S+/.test(value.trim()));
 
 export function PlacementEntryScreen() {
   const router = useRouter();
-  const { source } = useLocalSearchParams<{ source?: string }>();
-  const insets = useSafeAreaInsets();
-  const { continueAsGuest, hasAccount, isGuestMode, profile, user } = useAppSession();
+  const params = useLocalSearchParams<{ source?: string; preview?: string }>();
+  const { continueAsGuest, hasAccount, isGuestMode, profile } = useAppSession();
   const { uiLanguage } = useUiLanguage();
-  const isGuest = isGuestMode && !user?.id;
-  const isGuestEntry = source === 'guest' || isGuest;
-  const displayName =
-    (!isEmailLike(profile?.name) ? profile?.name?.trim() || '' : '') ||
-    (!isEmailLike(profile?.username) ? profile?.username?.trim() || '' : '') ||
-    (typeof user?.user_metadata?.name === 'string' ? user.user_metadata.name.trim() : '') ||
-    (typeof user?.user_metadata?.username === 'string' ? user.user_metadata.username.trim() : '');
-  const firstName = displayName.split(/\s+/)[0] || '';
-  const avatarSource = isGuest
-    ? pailinAvatar
-    : resolveAvatarSource(
-        profile?.avatar_image ||
-          (typeof user?.user_metadata?.avatar_image === 'string' ? user.user_metadata.avatar_image : null)
-      ) || pailinAvatar;
-
-  const returnToPathway = async () => {
-    if (!hasAccount) {
-      await continueAsGuest();
-    }
+  const th = uiLanguage === 'th';
+  const preview = params.preview === '1' && profile?.is_admin === true;
+  const close = async () => {
+    if (preview) { router.back(); return; }
+    if (!hasAccount) await continueAsGuest();
     router.replace('/(tabs)');
   };
-
-  return (
-    <View style={styles.screen}>
-      <ScrollView
-        bounces={false}
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}>
-        <View style={[styles.headerBorder, { paddingTop: insets.top }]}>
-          <ResponsivePageShell style={styles.headerShell}>
-            <View style={styles.headerRow}>
-              <Image source={avatarSource} style={styles.avatar} resizeMode="cover" />
-              <View style={styles.headerCopy}>
-                <View style={styles.welcomeRow}>
-                  <AppText language={uiLanguage} variant="title" style={styles.welcomeText}>
-                    {uiLanguage === 'en'
-                      ? `Welcome${firstName && !isGuest ? `, ${firstName}` : ''}!`
-                      : `ยินดีต้อนรับ${firstName && !isGuest ? `, ${firstName}` : ''}!`}
-                  </AppText>
-                </View>
-                <AppText language={uiLanguage} variant="body" style={styles.subheader}>
-                  {uiLanguage === 'en'
-                    ? 'Ready to learn English with Pailin?'
-                    : 'พร้อมเรียนภาษาอังกฤษกับไพลินไหม?'}
-                </AppText>
-              </View>
-              <LanguageToggle />
-            </View>
-          </ResponsivePageShell>
-        </View>
-
-        <ResponsivePageShell style={styles.cardShell}>
-          <PlacementTestIntroCard
-            language={uiLanguage}
-            onChooseManually={() => {
-              posthog.capture('placement_level_choice_started', { source: source ?? 'unknown' });
-              router.push('/choose-level');
-            }}
-            onClose={isGuestEntry ? () => void returnToPathway() : undefined}
-            onStart={() => {
-              posthog.capture('placement_test_started', {
-                source: source ?? 'unknown',
-                is_guest: isGuestEntry,
-              });
-              router.push('/placement-test');
-            }}
-          />
-        </ResponsivePageShell>
-      </ScrollView>
-    </View>
-  );
+  const navigate = (path: '/placement-test' | '/choose-level') => {
+    if (!preview) posthog.capture(path === '/placement-test' ? 'placement_test_started' : 'placement_level_choice_started', { source: params.source ?? 'unknown', is_guest: isGuestMode || params.source === 'guest' });
+    router.push({ pathname: path, params: preview ? { preview: '1' } : {} });
+  };
+  return <PlacementTablet title={th ? 'หาระดับที่เหมาะกับฉัน' : 'FIND MY LEVEL'} onClose={() => void close()}>
+    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <AppText language={uiLanguage} variant="title" accessibilityRole="header" style={styles.title}>{th ? 'สวัสดี ลอสแอนเจลิส!' : 'Hello, Los Angeles!'}</AppText>
+      <AppText language={uiLanguage} style={styles.description}>{th ? 'ระหว่างที่ฉันนั่งรถออกจากสนามบิน\nมาดูกันว่าคุณควรเริ่มเรียนจากระดับไหนดี' : 'While I’m in the Uber from the airport,\nlet’s find the perfect starting point for you.'}</AppText>
+      <Image source={headphonesPailin} contentFit="contain" contentPosition="bottom" style={styles.pailin} />
+      <View style={styles.instructions}>{[th ? 'ฟังบทสนทนา' : 'Listen to the conversation', th ? 'ตอบคำถามไม่กี่ข้อ' : 'Answer a few questions'].map((instruction, index) => <View key={instruction} style={styles.instruction}>
+        <View style={styles.number}><AppText language="en" style={styles.numberText}>{index + 1}</AppText></View><AppText language={uiLanguage} variant="caption" style={styles.instructionText}>{instruction}</AppText>
+      </View>)}</View>
+      <View style={styles.actions}>
+        <PlacementButton language={uiLanguage} label={th ? 'ทำแบบทดสอบวัดระดับ' : 'TAKE PLACEMENT TEST'} onPress={() => navigate('/placement-test')} />
+        <Pressable accessibilityRole="link" onPress={() => navigate('/choose-level')} style={styles.linkButton}><AppText language={uiLanguage} variant="caption" style={styles.link}>{th ? 'ขอเลือกระดับเอง' : 'I’ll choose my own level'}</AppText></Pressable>
+      </View>
+    </ScrollView>
+  </PlacementTablet>;
 }
-
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: theme.colors.background },
-  content: { flexGrow: 1, backgroundColor: theme.colors.background },
-  headerBorder: { borderBottomWidth: 1, borderBottomColor: '#E3E5E8', backgroundColor: theme.colors.surface },
-  headerShell: { paddingHorizontal: theme.spacing.md, paddingVertical: 12 },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatar: { width: 52, height: 52, borderRadius: 26, borderWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.border, backgroundColor: '#D9F1FA' },
-  headerCopy: { flex: 1, gap: 1 },
-  welcomeRow: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap' },
-  welcomeText: { fontSize: 20, lineHeight: 26, fontWeight: theme.typography.weights.bold },
-  subheader: { fontSize: 13, lineHeight: 19 },
-  cardShell: {
-    flex: 1,
-    width: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: theme.spacing.xl,
-  },
+  content: { flexGrow: 1, paddingHorizontal: 18, paddingTop: 28, paddingBottom: 14, alignItems: 'center' },
+  title: { fontSize: 25, lineHeight: 32, fontWeight: '700', textAlign: 'center', color: '#202020' },
+  description: { fontSize: 12, lineHeight: 20, textAlign: 'center', marginTop: 12, color: '#202020' },
+  // Overlap the asset's transparent bottom padding so Pailin meets the first pill.
+  pailin: { width: 150, height: 174, marginTop: 20, marginBottom: -6 },
+  instructions: { gap: 8, alignSelf: 'center', width: '82%' },
+  instruction: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#E1F7FF', borderRadius: 24, paddingHorizontal: 14, paddingVertical: 8 },
+  number: { width: 19, height: 19, borderRadius: 10, backgroundColor: '#2563EB', alignItems: 'center', justifyContent: 'center' },
+  numberText: { color: '#FFFFFF', fontSize: 10, lineHeight: 16, fontWeight: '700' },
+  instructionText: { flex: 1, color: '#202020', fontSize: 11, lineHeight: 17, fontWeight: '600' },
+  actions: { width: '100%', marginTop: 'auto', paddingTop: 20 },
+  linkButton: { minHeight: 32, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
+  link: { fontSize: 12, lineHeight: 18, color: '#202020', textDecorationLine: 'underline', textAlign: 'center' },
 });

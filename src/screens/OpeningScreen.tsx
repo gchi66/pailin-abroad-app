@@ -28,9 +28,10 @@ import { useOpeningScreen } from '@/src/context/opening-screen-context';
 
 type OpeningScreenProps = {
   preview?: boolean;
+  onPreviewContinue?: () => void;
 };
 
-export function OpeningScreen({ preview = false }: OpeningScreenProps) {
+export function OpeningScreen({ preview = false, onPreviewContinue }: OpeningScreenProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
@@ -85,6 +86,7 @@ export function OpeningScreen({ preview = false }: OpeningScreenProps) {
     if (isContinuing) return;
     setUiLanguage(introductionLanguage);
     if (preview) {
+      if (onPreviewContinue) { onPreviewContinue(); return; }
       router.replace('/auth-preview');
       return;
     }

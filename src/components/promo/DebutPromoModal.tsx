@@ -24,7 +24,7 @@ const copy = {
     headline: 'Save up to',
     body: "Unlock all 231 lessons and\nfollow Pailin’s journey in Los Angeles!",
     cta: 'VIEW PLANS →',
-    deadline: 'Offer ends November 15.',
+    deadline: 'Limited-time offer.',
   },
   th: {
     accessibilityLabel: 'โปรโมชั่นเปิดตัวของไพลิน ประหยัดสูงสุด 50 เปอร์เซ็นต์',
@@ -33,7 +33,7 @@ const copy = {
     headline: 'ประหยัดสูงสุด',
     body: 'ปลดล็อกบทเรียนทั้งหมด 231 บท\nและติดตามไพลินผจญภัยในลอสแอนเจลิส!',
     cta: 'ดูแพ็กเกจ →',
-    deadline: 'สิ้นสุดโปรโมชั่น 15 พฤศจิกายน',
+    deadline: 'ข้อเสนอเวลาจำกัด',
   },
 } as const;
 

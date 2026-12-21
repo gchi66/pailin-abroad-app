@@ -13,12 +13,13 @@ import archive from '@/assets/images/new-user/email-verification-archive.webp';
 import more from '@/assets/images/new-user/email-verification-more.webp';
 import avatar from '@/assets/images/characters/pailin_blue_circle.webp';
 import { AppText } from '@/src/components/ui/AppText';
+import { Button } from '@/src/components/ui/Button';
 import { LanguageToggle } from '@/src/components/ui/LanguageToggle';
 import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
 import { useAppSession } from '@/src/context/app-session-context';
 import { useUiLanguage } from '@/src/context/ui-language-context';
 
-export function EmailConfirmationScreen({ preview = false }: { preview?: boolean }) {
+export function EmailConfirmationScreen({ preview = false, onPreviewContinue }: { preview?: boolean; onPreviewContinue?: () => void }) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const params = useLocalSearchParams<{ email?: string; mode?: string }>();
@@ -84,7 +85,7 @@ export function EmailConfirmationScreen({ preview = false }: { preview?: boolean
                 <Image source={avatar} contentFit="contain" style={styles.avatar} />
                 <View>
                   <AppText language="en" variant="caption" style={styles.senderName}>Pailin Abroad</AppText>
-                  <AppText language={uiLanguage} variant="caption" style={styles.toMe}>{copy.toMe}⌄</AppText>
+                  <View style={styles.recipientRow}><AppText language={uiLanguage} variant="caption" style={styles.toMe}>{copy.toMe}</AppText><Feather name="chevron-down" size={12} color="#777777" /></View>
                 </View>
               </View>
               <View style={styles.rule} />
@@ -101,6 +102,11 @@ export function EmailConfirmationScreen({ preview = false }: { preview?: boolean
                 <AppText language={uiLanguage} variant="caption" style={styles.resendText}>{isResending ? copy.sending : copy.resend}</AppText>
               </Pressable>
               <AppText language={uiLanguage} variant="caption" style={styles.help}>{copy.help}</AppText>
+              {preview && onPreviewContinue ? <Button
+                title={th ? 'ยืนยันอีเมลและดำเนินการต่อ' : 'Verify email and continue'}
+                language={uiLanguage}
+                onPress={onPreviewContinue}
+              /> : null}
               {resendStatus ? <AppText language={uiLanguage} variant="caption" accessibilityLiveRegion="polite" style={[styles.status, resendStatus.type === 'error' && styles.error]}>{preview ? copy.previewStatus : resendStatus.message}</AppText> : null}
             </View>
           </View>
@@ -125,10 +131,11 @@ const styles = StyleSheet.create({
   sender: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10, marginBottom: 12 },
   avatar: { width: 32, height: 32 },
   senderName: { fontSize: 12, lineHeight: 17, fontWeight: '600', color: '#202020' },
+  recipientRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   toMe: { fontSize: 10, lineHeight: 15, color: '#777777' },
   rule: { height: 1, backgroundColor: '#DDDDDD' },
   pailin: { width: 160, height: 145, alignSelf: 'center', marginTop: 18 },
-  message: { textAlign: 'center', fontSize: 14, lineHeight: 22, marginTop: 6, color: '#202020' },
+  message: { textAlign: 'center', fontSize: 15, lineHeight: 23, marginTop: 6, color: '#202020' },
   emailPill: { alignSelf: 'center', maxWidth: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 6, backgroundColor: '#B4EBFF', marginTop: 8 },
   email: { flexShrink: 1, fontSize: 14, lineHeight: 21, fontWeight: '600', color: '#202020', textAlign: 'center' },
   instructions: { fontSize: 15, lineHeight: 23, color: '#202020', textAlign: 'center', marginTop: 12 },

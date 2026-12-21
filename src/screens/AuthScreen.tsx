@@ -23,7 +23,10 @@ import { theme } from '@/src/theme/theme';
 type AuthMode = 'signup' | 'signin';
 type EmailForm = 'account' | 'link' | 'recovery' | null;
 
-export function AuthScreen({ preview = false }: { preview?: boolean }) {
+export function AuthScreen({ preview = false, onPreviewContinue }: {
+  preview?: boolean;
+  onPreviewContinue?: (method: 'email' | 'social' | 'guest') => void;
+}) {
   const router = useRouter();
   const params = useLocalSearchParams<{ mode?: string; email?: string; form?: string }>();
   const { height } = useWindowDimensions();
@@ -100,6 +103,7 @@ export function AuthScreen({ preview = false }: { preview?: boolean }) {
       return;
     }
     if (preview) {
+      if (onPreviewContinue && !showPasswordField) { onPreviewContinue('email'); return; }
       if (showPasswordField) showPreviewNotice();
       else router.push('/email-confirmation-preview');
       return;
@@ -123,7 +127,7 @@ export function AuthScreen({ preview = false }: { preview?: boolean }) {
   };
   const handleSocial = async (provider: 'apple' | 'google') => {
     if (isBusy) return;
-    if (preview) { showPreviewNotice(); return; }
+    if (preview) { if (onPreviewContinue) onPreviewContinue('social'); else showPreviewNotice(); return; }
     setBusyAction(provider);
     posthog.capture(`${provider}_sign_in_started`, { mode });
     try {
@@ -135,7 +139,7 @@ export function AuthScreen({ preview = false }: { preview?: boolean }) {
   };
   const handleGuest = async () => {
     if (isBusy) return;
-    if (preview) { showPreviewNotice(); return; }
+    if (preview) { if (onPreviewContinue) onPreviewContinue('guest'); else showPreviewNotice(); return; }
     setBusyAction('guest');
     posthog.capture('guest_mode_started');
     try {
@@ -159,9 +163,10 @@ export function AuthScreen({ preview = false }: { preview?: boolean }) {
       </View>
       <View style={[
         styles.panel,
-        mode === 'signup' && emailForm === 'account'
-          ? styles.centeredSignupPanel
+        emailForm === 'account'
+          ? styles.centeredEmailPanel
           : { marginTop: emailForm ? (mode === 'signup' ? 64 : 8) : Math.max(34, Math.min(72, height * 0.075)) },
+        mode === 'signin' && emailForm === 'account' && styles.emailLoginPanel,
       ]}>
         <AppText language={uiLanguage} variant="title" style={styles.title} accessibilityRole="header">
           {emailForm === 'link' ? copy.link : emailForm === 'recovery' ? copy.recovery : emailForm ? `${action} ${copy.withEmail}` : mode === 'signup' ? copy.signupTitle : copy.signinTitle}
@@ -169,7 +174,7 @@ export function AuthScreen({ preview = false }: { preview?: boolean }) {
         {!emailForm ? (
           <>
             <AppText language={uiLanguage} style={styles.subtitle}>{mode === 'signup' ? copy.signupSubtitle : copy.signinSubtitle}</AppText>
-            <Image source={mode === 'signup' ? signupPailin : loginPailin} contentFit="contain" style={styles.pailin} />
+            <Image source={mode === 'signup' ? signupPailin : loginPailin} contentFit="contain" contentPosition="bottom" style={styles.pailin} />
             <View style={styles.buttons}>
               {showApple ? <AuthButton language={uiLanguage} label={`${action} ${copy.withApple}`} busy={busyAction === 'apple'} disabled={isBusy} onPress={() => void handleSocial('apple')} icon={<FontAwesome name="apple" size={20} color="#202020" />} /> : null}
               <AuthButton language={uiLanguage} label={`${action} ${copy.withGoogle}`} busy={busyAction === 'google'} disabled={isBusy} onPress={() => void handleSocial('google')} icon={<Image source={googleLogo} style={styles.googleLogo} />} />
@@ -177,7 +182,7 @@ export function AuthScreen({ preview = false }: { preview?: boolean }) {
             </View>
           </>
         ) : (
-          <View style={styles.form}>
+          <View style={[styles.form, mode === 'signup' && emailForm === 'account' && styles.signupForm]}>
             {emailForm !== 'account' ? <AppText language={uiLanguage} style={styles.subtitle}>{emailForm === 'recovery' ? copy.recoveryHelp : copy.linkHelp}</AppText> : null}
             <View style={styles.inputShell}>
               <ScriptAwareTextInput accessibilityLabel={copy.email} placeholder={copy.email} placeholderTextColor="#939393" value={email} onChangeText={setEmail} editable={!isBusy}
@@ -236,7 +241,8 @@ const styles = StyleSheet.create({
   backRow: { height: 44, marginLeft: -12 },
   backButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   panel: { width: '100%', paddingBottom: 80 },
-  centeredSignupPanel: { flexGrow: 1, justifyContent: 'center' },
+  centeredEmailPanel: { flexGrow: 1, justifyContent: 'center' },
+  emailLoginPanel: { paddingTop: 24, paddingBottom: 56 },
   title: { fontSize: 27, lineHeight: 36, fontWeight: '700', textAlign: 'center', color: '#202020' },
   subtitle: { marginTop: 10, fontSize: 14, lineHeight: 21, textAlign: 'center', color: '#454545' },
   pailin: { width: 170, height: 136, alignSelf: 'center', marginTop: 22 },
@@ -247,12 +253,13 @@ const styles = StyleSheet.create({
   primaryLabel: { color: '#FFFFFF' },
   disabled: { opacity: 0.65 },
   googleLogo: { width: 18, height: 18 },
-  footer: { marginTop: 26, minHeight: 36, justifyContent: 'center' },
+  footer: { marginTop: 12, minHeight: 36, justifyContent: 'center' },
   footerText: { textAlign: 'center', color: '#454545', fontSize: 13, lineHeight: 20 },
   link: { color: '#1554F6', textDecorationLine: 'underline', fontSize: 13, lineHeight: 20 },
-  guest: { minHeight: 36, justifyContent: 'center', alignSelf: 'center' },
+  guest: { minHeight: 32, marginTop: -4, justifyContent: 'center', alignSelf: 'center' },
   guestLabel: { color: '#777777', fontSize: 12, lineHeight: 19, textDecorationLine: 'underline' },
   form: { gap: 16, marginTop: 30 },
+  signupForm: { marginTop: 20 },
   inputShell: { flexDirection: 'row', alignItems: 'center', minHeight: 50, borderWidth: 1.5, borderColor: '#202020', borderRadius: 10, backgroundColor: '#FFFFFF', boxShadow: '2px 2px 0px #202020' },
   input: { flex: 1, minWidth: 0, minHeight: 48, paddingHorizontal: 14, paddingVertical: 10, fontSize: 14, color: '#202020' },
   eye: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },

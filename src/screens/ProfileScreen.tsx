@@ -9,7 +9,6 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { AppText } from '@/src/components/ui/AppText';
 import { AccountPageHeader } from '@/src/components/ui/AccountPageHeader';
 import { DebutPromoModal } from '@/src/components/promo/DebutPromoModal';
-import { PushNotificationSetup } from '@/src/components/PushNotificationSetup';
 import { FLOATING_TAB_BAR_PAGE_BOTTOM_PADDING } from '@/src/components/navigation/layout';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
@@ -177,6 +176,7 @@ export function ProfileScreen() {
   } = useAppSession();
   const copy = getCopy(uiLanguage);
   const [isEditing, setIsEditing] = useState(false);
+  const [showArchivedButtons, setShowArchivedButtons] = useState(false);
   const [draftUsername, setDraftUsername] = useState('');
   const [draftAvatarPath, setDraftAvatarPath] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -456,33 +456,44 @@ export function ProfileScreen() {
               </Pressable>
             </View>
             {profile?.is_admin === true ? <Stack gap="sm" style={styles.adminLinks}>
-              <PushNotificationSetup />
+              <Button title={uiLanguage === 'th' ? 'เส้นทางผู้ใช้ใหม่' : 'New User Flow'} language={uiLanguage} variant="outline" onPress={() => router.push('/new-user-flow' as Href)} />
               <Button
-                title={isFreeUserPreview ? copy.exitFreeUserPreview : copy.freeUserPreview}
+                title={uiLanguage === 'th' ? 'ปุ่มที่เก็บไว้' : 'Archived buttons'}
                 language={uiLanguage}
-                variant={isFreeUserPreview ? 'primary' : 'outline'}
-                style={isFreeUserPreview ? styles.freeUserPreviewActive : undefined}
-                onPress={() => {
-                  setFreeUserPreview(!isFreeUserPreview);
-                  router.replace('/(tabs)');
-                }}
+                variant="outline"
+                accessibilityState={{ expanded: showArchivedButtons }}
+                leadingIcon={<MaterialIcons name={showArchivedButtons ? 'expand-less' : 'expand-more'} size={22} color={theme.colors.text} />}
+                onPress={() => setShowArchivedButtons((visible) => !visible)}
               />
-              <Button title={copy.openingPreview} language={uiLanguage} variant="outline" onPress={() => router.push('/opening?preview=1')} />
-              <Button title={uiLanguage === 'th' ? 'ตัวอย่างหน้าสมัคร / เข้าสู่ระบบ' : 'Preview signup / login'} language={uiLanguage} variant="outline" onPress={() => router.push('/auth-preview')} />
-              <Button title={uiLanguage === 'th' ? 'ตัวอย่างหน้าได้รับอีเมลแล้ว' : 'Preview “You’ve got mail”'} language={uiLanguage} variant="outline" onPress={() => router.push('/email-confirmation-preview')} />
-              <Button title={uiLanguage === 'th' ? 'ตัวอย่างพร้อมออกเดินทาง / บอร์ดดิ้งพาส' : 'Preview takeoff / boarding pass'} language={uiLanguage} variant="outline" onPress={() => router.push('/pre-onboarding-preview' as Href)} />
-              <Button title={copy.onboardingPreview} language={uiLanguage} variant="outline" onPress={() => router.push('/onboarding?devtools=1&preflight=skip')} />
-              <Button title={copy.placementPreview} language={uiLanguage} variant="outline" onPress={() => router.push('/placement-entry')} />
-              {[1, 2, 5, 6, 9].map((level) => <Button key={`placement-result-${level}`} title={uiLanguage === 'th' ? `ตัวอย่างผลวัดระดับ — เลเวล ${level}` : `Placement result preview — Level ${level}`} language={uiLanguage} variant="outline" onPress={() => router.push(`/placement-result-preview?level=${level}` as Href)} />)}
-              <Button title={copy.dailyChallengePreview} language={uiLanguage} variant="outline" onPress={() => router.push('/daily-challenge-preview' as Href)} />
-              <Button title={uiLanguage === 'th' ? 'ตัวอย่าง Daily Challenge — คำถามฟังเสียงเลเวล 1.7' : 'Daily Challenge — Level 1.7 audio-only preview'} language={uiLanguage} variant="outline" onPress={() => router.push('/daily-challenge-play-preview?exercise=audio-1.7' as Href)} />
-              {[5, 3, 0].map((score) => <Button key={`first-dc-${score}`} title={uiLanguage === 'th' ? `ตัวอย่างจบ Daily Challenge ครั้งแรก — ${score}/5` : `First Daily Challenge completion — ${score}/5`} language={uiLanguage} variant="outline" onPress={() => router.push(`/daily-challenge-first-completion-preview?score=${score}` as Href)} />)}
-              {[5, 3, 0].map((score) => <Button key={`returning-dc-${score}`} title={uiLanguage === 'th' ? `ตัวอย่างจบ Daily Challenge ครั้งถัดไป — ${score}/5` : `Returning Daily Challenge completion — ${score}/5`} language={uiLanguage} variant="outline" onPress={() => router.push(`/daily-challenge-returning-completion-preview?score=${score}` as Href)} />)}
-              <Button title={copy.membershipPreviewPromo} language={uiLanguage} variant="outline" onPress={() => { prefetchPricing(); router.push('/membership?source=free-account&preview=promo'); }} />
-              <Button title={copy.membershipPreviewRegular} language={uiLanguage} variant="outline" onPress={() => { prefetchPricing(); router.push('/membership?source=free-account&preview=regular'); }} />
-              <Button title={copy.debutPromoPreview} language={uiLanguage} variant="outline" onPress={() => setIsDebutPromoPreviewVisible(true)} />
-              <Button title={copy.speakingCoachPreview} language={uiLanguage} variant="outline" onPress={() => router.push('/speaking-coach?lesson=4.1')} />
-              <Button title={copy.lessonCompletePreview} language={uiLanguage} variant="outline" onPress={() => router.push('/lesson-complete-preview')} />
+              {showArchivedButtons ? <Stack gap="sm">
+                <Button title={copy.openingPreview} language={uiLanguage} variant="outline" onPress={() => router.push('/opening?preview=1')} />
+                <Button title={uiLanguage === 'th' ? 'ตัวอย่างหน้าสมัคร / เข้าสู่ระบบ' : 'Preview signup / login'} language={uiLanguage} variant="outline" onPress={() => router.push('/auth-preview')} />
+                <Button title={uiLanguage === 'th' ? 'ตัวอย่างหน้าได้รับอีเมลแล้ว' : 'Preview “You’ve got mail”'} language={uiLanguage} variant="outline" onPress={() => router.push('/email-confirmation-preview')} />
+                <Button title={uiLanguage === 'th' ? 'ตัวอย่างพร้อมออกเดินทาง / บอร์ดดิ้งพาส' : 'Preview takeoff / boarding pass'} language={uiLanguage} variant="outline" onPress={() => router.push('/pre-onboarding-preview' as Href)} />
+                <Button title={copy.onboardingPreview} language={uiLanguage} variant="outline" onPress={() => router.push('/onboarding?devtools=1&preflight=skip')} />
+                <Button title={copy.placementPreview} language={uiLanguage} variant="outline" onPress={() => router.push('/placement-entry')} />
+                <Button title={uiLanguage === 'th' ? 'ตัวอย่างแบบทดสอบ / เลือกระดับ' : 'Preview placement flow'} language={uiLanguage} variant="outline" onPress={() => router.push('/placement-entry?preview=1')} />
+                <Button
+                  title={isFreeUserPreview ? copy.exitFreeUserPreview : copy.freeUserPreview}
+                  language={uiLanguage}
+                  variant={isFreeUserPreview ? 'primary' : 'outline'}
+                  style={isFreeUserPreview ? styles.freeUserPreviewActive : undefined}
+                  onPress={() => {
+                    setFreeUserPreview(!isFreeUserPreview);
+                    router.replace('/(tabs)');
+                  }}
+                />
+                {[1, 2, 5, 6, 9].map((level) => <Button key={`placement-result-${level}`} title={uiLanguage === 'th' ? `ตัวอย่างผลวัดระดับ — เลเวล ${level}` : `Placement result preview — Level ${level}`} language={uiLanguage} variant="outline" onPress={() => router.push(`/placement-result-preview?level=${level}` as Href)} />)}
+                <Button title={copy.dailyChallengePreview} language={uiLanguage} variant="outline" onPress={() => router.push('/daily-challenge-preview' as Href)} />
+                <Button title={uiLanguage === 'th' ? 'ตัวอย่าง Daily Challenge — คำถามฟังเสียงเลเวล 1.7' : 'Daily Challenge — Level 1.7 audio-only preview'} language={uiLanguage} variant="outline" onPress={() => router.push('/daily-challenge-play-preview?exercise=audio-1.7' as Href)} />
+                {[5, 3, 0].map((score) => <Button key={`first-dc-${score}`} title={uiLanguage === 'th' ? `ตัวอย่างจบ Daily Challenge ครั้งแรก — ${score}/5` : `First Daily Challenge completion — ${score}/5`} language={uiLanguage} variant="outline" onPress={() => router.push(`/daily-challenge-first-completion-preview?score=${score}` as Href)} />)}
+                {[5, 3, 0].map((score) => <Button key={`returning-dc-${score}`} title={uiLanguage === 'th' ? `ตัวอย่างจบ Daily Challenge ครั้งถัดไป — ${score}/5` : `Returning Daily Challenge completion — ${score}/5`} language={uiLanguage} variant="outline" onPress={() => router.push(`/daily-challenge-returning-completion-preview?score=${score}` as Href)} />)}
+                <Button title={copy.membershipPreviewPromo} language={uiLanguage} variant="outline" onPress={() => { prefetchPricing(); router.push('/membership?source=free-account&preview=promo'); }} />
+                <Button title={copy.membershipPreviewRegular} language={uiLanguage} variant="outline" onPress={() => { prefetchPricing(); router.push('/membership?source=free-account&preview=regular'); }} />
+                <Button title={copy.debutPromoPreview} language={uiLanguage} variant="outline" onPress={() => setIsDebutPromoPreviewVisible(true)} />
+                <Button title={copy.speakingCoachPreview} language={uiLanguage} variant="outline" onPress={() => router.push('/speaking-coach?lesson=4.1')} />
+                <Button title={copy.lessonCompletePreview} language={uiLanguage} variant="outline" onPress={() => router.push('/lesson-complete-preview')} />
+              </Stack> : null}
             </Stack> : null}
             <Pressable accessibilityRole="button" style={styles.signOutRow} onPress={() => { void signOut().then(({ error }) => { if (error) { Alert.alert(copy.signOut, error); return; } router.replace('/(tabs)'); }); }}>
               <MaterialIcons name="logout" size={21} color="#FF4545" />

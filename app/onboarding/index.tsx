@@ -9,12 +9,13 @@ import { PreOnboardingScreen } from '@/src/screens/PreOnboardingScreen';
 export default function OnboardingRoute() {
   const { user, profile, isLoading } = useAppSession();
   const params = useLocalSearchParams<{ devtools?: string; preflight?: string; landing?: string }>();
-  const [hasFinishedTakeoff, setHasFinishedTakeoff] = useState(false);
+  const [hasFinishedTakeoff, setHasFinishedTakeoff] = useState<boolean | null>(null);
   const handleBackToTakeoff = useCallback(() => setHasFinishedTakeoff(false), []);
   const handleTakeoffComplete = useCallback(() => setHasFinishedTakeoff(true), []);
   const skipPreviewTakeoff = profile?.is_admin === true && params.devtools === '1' && params.preflight === 'skip';
   if (isLoading) return <PageLoadingState />;
-  if (!hasFinishedTakeoff && !skipPreviewTakeoff && params.landing !== '1') {
+  const showOnboarding = hasFinishedTakeoff ?? (skipPreviewTakeoff || params.landing === '1');
+  if (!showOnboarding) {
     return <PreOnboardingScreen onComplete={handleTakeoffComplete} emailVerified={user?.app_metadata?.provider === 'email'} />;
   }
   return <OnboardingScreen onBackToTakeoff={handleBackToTakeoff} />;

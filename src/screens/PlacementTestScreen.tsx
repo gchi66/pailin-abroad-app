@@ -1,23 +1,20 @@
-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import {
   setAudioModeAsync,
   setIsAudioActiveAsync,
   useAudioPlayer,
   useAudioPlayerStatus,
 } from 'expo-audio';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Animated,
   LayoutAnimation,
-  LayoutChangeEvent,
   ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Polygon } from 'react-native-svg';
 
 import {
@@ -27,23 +24,15 @@ import {
   savePlacementResult,
 } from '@/src/api/placement-test';
 import { AppText } from '@/src/components/ui/AppText';
-import { Button } from '@/src/components/ui/Button';
 import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
-import { InsetBorderSurface } from '@/src/components/ui/InsetBorderSurface';
-import { Card } from '@/src/components/ui/Card';
-import { LessonAudioTray } from '@/src/components/lesson/LessonAudioTray';
 import { PlacementDailyChallengeResult } from '@/src/components/placement/PlacementDailyChallengeResult';
+import { PlacementButton, PlacementTablet, PlacementTip } from '@/src/components/placement-test/PlacementTablet';
+import { PlacementAudioControls } from '@/src/components/placement-test/PlacementAudioControls';
 import { SpeakingCoachLoader } from '@/src/components/speaking/SpeakingCoachLoader';
-import { ResponsivePageShell } from '@/src/components/ui/ResponsivePageShell';
-import { LanguageToggle } from '@/src/components/ui/LanguageToggle';
-import { Stack } from '@/src/components/ui/Stack';
 import { useAppSession } from '@/src/context/app-session-context';
 import { useUiLanguage } from '@/src/context/ui-language-context';
 import { posthog } from '@/src/config/posthog';
-import { placementColors } from '@/src/theme/placement';
-import { theme } from '@/src/theme/theme';
 
-const secondsToMillis = (seconds: number) => Math.max(0, seconds * 1000);
 const MINIMUM_CALCULATION_TIME_MS = 3000;
 
 const configurePlacementPlayback = async (resetSession = false) => {
@@ -59,17 +48,12 @@ const configurePlacementPlayback = async (resetSession = false) => {
   await setIsAudioActiveAsync(true);
 };
 
-const formatTime = (seconds: number) => {
-  const wholeSeconds = Math.max(0, Math.floor(seconds || 0));
-  const minutes = Math.floor(wholeSeconds / 60);
-  return `${minutes}:${String(wholeSeconds % 60).padStart(2, '0')}`;
-};
-
 export function PlacementTestScreen() {
   const router = useRouter();
-  const { continueAsGuest, hasAccount, user } = useAppSession();
+  const { continueAsGuest, hasAccount, user, profile } = useAppSession();
   const { uiLanguage } = useUiLanguage();
-  const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ preview?: string }>();
+  const preview = params.preview === '1' && profile?.is_admin === true;
   const [conversations, setConversations] = useState<PlacementConversation[]>([]);
   const [conversationOrder, setConversationOrder] = useState(1);
   const [questionIndex, setQuestionIndex] = useState(0);
@@ -77,13 +61,12 @@ export function PlacementTestScreen() {
   const [resultLevel, setResultLevel] = useState<number | null>(null);
   const [isCalculating, setIsCalculating] = useState(false);
   const [hasStartedAudio, setHasStartedAudio] = useState(false);
-  const [audioRate, setAudioRate] = useState(1);
-  const [introTrackWidth, setIntroTrackWidth] = useState(0);
   const delayedPlaybackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const calculationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isSavingResultRef = useRef(false);
   const [resultReveal] = useState(() => new Animated.Value(0));
   const [loading, setLoading] = useState(true);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [isAudioSessionReady, setIsAudioSessionReady] = useState(false);
 
@@ -95,17 +78,6 @@ export function PlacementTestScreen() {
     ? getPlacementAudioUrl(conversation.audio_path)
     : null;
   const currentQuestion = conversation?.questions[questionIndex] ?? null;
-  const listeningMessage = uiLanguage === 'en'
-    ? conversationOrder === 1
-      ? 'Listen to the conversation, then answer the questions.'
-      : conversationOrder === 2
-        ? 'Great job!\nNow try a slightly more difficult conversation.'
-        : 'Excellent! Let’s continue to the final conversation.'
-    : conversationOrder === 1
-      ? 'ฟังบทสนทนา แล้วตอบคำถาม'
-      : conversationOrder === 2
-        ? 'เก่งมาก!\nตอนนี้ลองฟังบทสนทนายากขึ้นอีกนิดนะ!'
-        : 'เยี่ยมเลย! ไปต่อที่บทสนทนาสุดท้ายกัน';
   const player = useAudioPlayer(audioUrl, { updateInterval: 250 });
   const playerStatus = useAudioPlayerStatus(player);
   const closePreview = async () => {
@@ -124,6 +96,7 @@ export function PlacementTestScreen() {
       calculationTimerRef.current = null;
     }
     player.pause();
+    if (preview) { router.back(); return; }
     if (!hasAccount) {
       await continueAsGuest();
     }
@@ -168,12 +141,7 @@ export function PlacementTestScreen() {
     delayedPlaybackRef.current = setTimeout(() => {
       delayedPlaybackRef.current = null;
       void toggleAudio();
-    }, 1750);
-  };
-
-  const seekIntroTrack = (event: { nativeEvent: { locationX: number } }) => {
-    if (introTrackWidth <= 0) return;
-    seekToRatio(event.nativeEvent.locationX / introTrackWidth);
+    }, 0);
   };
 
   useEffect(() => {
@@ -206,7 +174,7 @@ export function PlacementTestScreen() {
         setError(loadError instanceof Error ? loadError.message : 'ไม่สามารถโหลดแบบทดสอบวัดระดับได้');
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [loadAttempt]);
 
   useEffect(() => {
     return () => {
@@ -264,7 +232,7 @@ export function PlacementTestScreen() {
       const level = outcome.level;
       setIsCalculating(true);
       try {
-        await savePlacementResult(level, user?.id ?? null);
+        if (!preview) await savePlacementResult(level, user?.id ?? null);
       } catch (saveError) {
         isSavingResultRef.current = false;
         setIsCalculating(false);
@@ -307,464 +275,74 @@ export function PlacementTestScreen() {
 
   if (resultLevel !== null) {
     return <Animated.View style={{ flex: 1, opacity: resultReveal }}>
-      <PlacementDailyChallengeResult level={resultLevel} />
+      <PlacementDailyChallengeResult level={resultLevel} preview={preview} />
     </Animated.View>;
   }
 
-  return (
-    <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <ScrollView
-        bounces={false}
-        contentContainerStyle={[
-          styles.content,
-          hasStartedAudio && resultLevel === null ? styles.activeTestContent : null,
-          !hasStartedAudio && resultLevel === null ? styles.listeningContent : null,
-          isCalculating || resultLevel !== null ? styles.outcomeContent : null,
-        ]}
-        showsVerticalScrollIndicator={false}>
-        <ResponsivePageShell style={styles.pageShell}>
-          <Stack gap="md">
-            {loading ? <ActivityIndicator color={theme.colors.primary} /> : null}
-            {error ? (
-              <Card padding="lg" radius="lg">
-                <AppText language="th" variant="body">
-                  {error}
-                </AppText>
-              </Card>
-            ) : null}
-
-            {isCalculating ? (
-              <View style={styles.calculatingContent}>
-                <SpeakingCoachLoader
-                  accessibilityLabel={uiLanguage === 'en' ? 'Calculating placement result' : 'กำลังคำนวณผลการวัดระดับ'}
-                />
-              </View>
-            ) : conversation && !hasStartedAudio ? (
-              <View style={styles.audioCardWrap}>
-                <View pointerEvents="none" style={styles.audioCardShadow} />
-                <View style={styles.audioCard}>
-                  <InsetBorderSurface backgroundColor={theme.colors.surface} borderRadius={theme.radii.lg} borderWidth={1.5} />
-                  <View style={styles.audioCardHeader}>
-                    <AppText language={uiLanguage} variant="title" style={styles.audioCardTitle}>
-                      {uiLanguage === 'en' ? 'Placement Test' : 'แบบทดสอบวัดระดับ'}
-                    </AppText>
-                  </View>
-                  <Pressable
-                    motionDisabled
-                    accessibilityRole="button"
-                    accessibilityLabel={uiLanguage === 'en' ? 'Close placement test' : 'ปิดแบบทดสอบวัดระดับ'}
-                    hitSlop={12}
-                    onPress={() => void closePreview()}
-                    style={styles.audioCardCloseButton}>
-                    <MaterialIcons name="close" size={23} color={theme.colors.text} />
-                  </Pressable>
-
-                  <AppText language={uiLanguage} variant="body" style={styles.listenInstruction}>
-                    {listeningMessage}
-                  </AppText>
-
-                  <View style={styles.audioControls}>
-                    <Pressable accessibilityRole="button" accessibilityLabel="ย้อนกลับ 10 วินาที" onPress={() => skipAudio(-10000)} style={styles.introSkipButton}>
-                      <MaterialIcons name="replay-10" size={43} color={theme.colors.text} />
-                    </Pressable>
-                    <View style={styles.mainPlayShadow}>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="เล่นบทสนทนา"
-                        onPress={startTestAudio}
-                        style={({ pressed }) => [styles.mainPlayButton, pressed ? styles.mainPlayButtonPressed : null]}>
-                        <Svg width={48} height={52} viewBox="0 0 48 52">
-                          <Polygon
-                            points="13,4 45,26 13,48"
-                            fill={theme.colors.surface}
-                            stroke={theme.colors.border}
-                            strokeWidth={1.75}
-                            strokeLinejoin="round"
-                          />
-                        </Svg>
-                      </Pressable>
-                    </View>
-                    <Pressable accessibilityRole="button" accessibilityLabel="ข้ามไป 10 วินาที" onPress={() => skipAudio(10000)} style={styles.introSkipButton}>
-                      <MaterialIcons name="forward-10" size={43} color={theme.colors.text} />
-                    </Pressable>
-                  </View>
-
-                  <View
-                    onLayout={(event: LayoutChangeEvent) => setIntroTrackWidth(event.nativeEvent.layout.width)}
-                    onStartShouldSetResponder={() => true}
-                    onMoveShouldSetResponder={() => true}
-                    onResponderGrant={seekIntroTrack}
-                    onResponderMove={seekIntroTrack}
-                    style={styles.introProgressTrack}>
-                    <View style={styles.introProgressBase} />
-                    <View style={[styles.introProgressFill, { width: `${progressRatio * 100}%` }]} />
-                  </View>
-
-                  <View style={styles.timeRow}>
-                    <AppText language="en" variant="caption" style={styles.timeText}>
-                      {formatTime(playerStatus.currentTime)}
-                    </AppText>
-                    <AppText language="en" variant="caption" style={styles.timeText}>
-                      {formatTime(playerStatus.duration)}
-                    </AppText>
-                  </View>
-                </View>
-              </View>
-            ) : conversation && currentQuestion ? (
-              <View style={styles.questionCardWrap}>
-                <View pointerEvents="none" style={styles.questionCardShadow} />
-                <View style={styles.questionCard}>
-                  <InsetBorderSurface backgroundColor={theme.colors.surface} borderRadius={theme.radii.lg} borderWidth={1.5} />
-                  <View style={styles.questionHeader}>
-                    <LanguageToggle />
-                    <AppText language={uiLanguage} variant="title" style={styles.questionHeaderTitle}>
-                      {uiLanguage === 'en' ? 'Placement Test' : 'แบบทดสอบวัดระดับ'}
-                    </AppText>
-                    <Pressable
-                      motionDisabled
-                      accessibilityRole="button"
-                      accessibilityLabel={uiLanguage === 'en' ? 'Close placement test' : 'ปิดแบบทดสอบวัดระดับ'}
-                      hitSlop={12}
-                      onPress={() => void closePreview()}
-                      style={styles.closeButton}>
-                      <MaterialIcons name="close" size={28} color={theme.colors.text} />
-                    </Pressable>
-                  </View>
-
-                  <View style={styles.questionProgressRow}>
-                    <View
-                      accessibilityRole="progressbar"
-                      accessibilityValue={{ min: 0, max: conversation.questions.length, now: questionIndex + 1 }}
-                      style={styles.questionProgressTrack}>
-                      <View
-                        style={[
-                          styles.questionProgressFill,
-                          { width: `${((questionIndex + 1) / conversation.questions.length) * 100}%` },
-                        ]}
-                      />
-                    </View>
-                  </View>
-
-                  <View style={styles.reassuranceBanner}>
-                    <MaterialIcons name="lightbulb-outline" size={20} color="#727272" />
-                    <AppText language={uiLanguage} variant="body" style={styles.reassuranceText}>
-                      {uiLanguage === 'en' ? (
-                        <>No need to guess! If you&apos;re unsure, choose <AppText language="en" style={styles.reassuranceBold}>I don&apos;t know</AppText> for the most accurate result.</>
-                      ) : (
-                        <>ไม่ต้องเดานะ! ถ้าไม่แน่ใจ เลือก <AppText language="th" style={styles.reassuranceBold}>ไม่รู้</AppText> ได้เลย เพื่อผลการวัดระดับที่แม่นยำที่สุด</>
-                      )}
-                    </AppText>
-                  </View>
-
-                  <AppText language={uiLanguage} variant="title" style={styles.question}>
-                    {uiLanguage === 'th' ? currentQuestion.promptTh ?? currentQuestion.prompt : currentQuestion.prompt}
-                  </AppText>
-
-                  <View style={styles.choicesList}>
-                    {(uiLanguage === 'th' ? currentQuestion.choicesTh ?? currentQuestion.choices : currentQuestion.choices).map((choice, choiceIndex) => {
-                      const selected = answers[currentQuestion.id] === choiceIndex;
-                      return (
-                        <Pressable
-                          key={`${currentQuestion.id}-${choiceIndex}`}
-                          accessibilityRole="radio"
-                          accessibilityState={{ selected }}
-                          onPress={() =>
-                            setAnswers((current) => ({ ...current, [currentQuestion.id]: choiceIndex }))
-                          }
-                          style={[styles.choice, selected ? styles.choiceSelected : null]}>
-                          <AppText language={uiLanguage} variant="body" style={styles.choiceText}>
-                            {choice}
-                          </AppText>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-
-                  <View style={styles.nextButtonWrap}>
-                    <Button
-                      insetBorder
-                      title={uiLanguage === 'en' ? 'NEXT' : 'ถัดไป'}
-                      language={uiLanguage}
-                      size="compact"
-                      disabled={answers[currentQuestion.id] === undefined}
-                      disabledStyle={styles.nextButtonDisabledOpacity}
-                      onPress={goToNextQuestion}
-                      style={[
-                        styles.nextButton,
-                        answers[currentQuestion.id] === undefined ? styles.nextButtonDisabled : null,
-                      ]}
-                    />
-                  </View>
-                </View>
-              </View>
-            ) : null}
-          </Stack>
-        </ResponsivePageShell>
-      </ScrollView>
-
-      {conversation && hasStartedAudio && !isCalculating && resultLevel === null ? (
-        <View style={styles.audioTrayRegion}>
-          <ResponsivePageShell style={[styles.audioTrayDock, { paddingBottom: insets.bottom }]}>
-            <LessonAudioTray
-              language={uiLanguage}
-              title={uiLanguage === 'en' ? 'Placement Test' : 'แบบทดสอบวัดระดับ'}
-              statusLabel={playerStatus.playing
-                ? (uiLanguage === 'en' ? 'Playing' : 'กำลังเล่น')
-                : (uiLanguage === 'en' ? 'Paused' : 'หยุดชั่วคราว')}
-              audioUrl={audioUrl}
-              isPlaying={playerStatus.playing}
-              isLoading={!playerStatus.isLoaded || playerStatus.isBuffering}
-              currentMillis={secondsToMillis(playerStatus.currentTime)}
-              durationMillis={secondsToMillis(playerStatus.duration)}
-              rate={audioRate}
-              showRateControl={false}
-              initiallyExpanded
-              hideTitle
-              progressColor={placementColors.cyan}
-              trackColor={placementColors.track}
-              onTogglePlay={toggleAudio}
-              onSkip={skipAudio}
-              onSeek={seekToRatio}
-              onSetRate={(rate) => {
-                setAudioRate(rate);
-                player.setPlaybackRate(rate, 'medium');
-              }}
-            />
-          </ResponsivePageShell>
+  const th = uiLanguage === 'th';
+  const stageTitle = th
+    ? conversationOrder === 1 ? 'มาฟังกันเลย' : conversationOrder === 2 ? 'เก่งมาก!' : 'เยี่ยมไปเลย!'
+    : conversationOrder === 1 ? 'Let’s listen' : conversationOrder === 2 ? 'Nice work!' : 'Impressive!';
+  const stageDescription = th
+    ? conversationOrder === 1 ? 'ตอบคำถามไปพร้อมกับฟัง\nและฟังซ้ำได้ตามต้องการ!' : conversationOrder === 2 ? 'พร้อมลองบทสนทนา\nที่ท้าทายขึ้นอีกนิดไหม?' : 'เหลืออีกแค่\nบทสนทนาเดียวแล้ว!'
+    : conversationOrder === 1 ? 'Answer the questions as you listen\nand replay if needed!' : conversationOrder === 2 ? 'Ready for something a little\nmore challenging?' : 'Just one more\nconversation to go!';
+  const showQuestions = conversation && currentQuestion && hasStartedAudio && !isCalculating && !loading && !error;
+  return <PlacementTablet title={th ? 'แบบทดสอบวัดระดับ' : 'PLACEMENT TEST'} onClose={() => void closePreview()}
+    footer={showQuestions ? <PlacementAudioControls language={uiLanguage} playing={playerStatus.playing} loading={!playerStatus.isLoaded || playerStatus.isBuffering}
+      progress={progressRatio} onToggle={() => void toggleAudio()} onSkip={skipAudio} onSeek={seekToRatio} /> : undefined}>
+    {loading ? <View style={styles.center}><ActivityIndicator color="#2563EB" /></View>
+      : error ? <View style={styles.errorContent}>
+        <AppText language={uiLanguage} style={styles.error}>{error}</AppText>
+        <PlacementButton language={uiLanguage} label={th ? 'ลองอีกครั้ง' : 'Try again'} onPress={() => { setLoading(true); setError(null); setLoadAttempt(value => value + 1); }} />
+      </View>
+      : isCalculating ? <View style={styles.center}><SpeakingCoachLoader accessibilityLabel={th ? 'กำลังคำนวณผลการวัดระดับ' : 'Calculating placement result'} /></View>
+      : !hasStartedAudio && conversation ? <ScrollView contentContainerStyle={styles.stageContent} showsVerticalScrollIndicator={false}>
+        <AppText language={uiLanguage} variant="title" accessibilityRole="header" style={styles.stageTitle}>{stageTitle}</AppText>
+        <AppText language={uiLanguage} style={styles.stageDescription}>{stageDescription}</AppText>
+        <View style={styles.playArea}>
+          <Pressable accessibilityRole="button" accessibilityLabel={th ? 'เล่นบทสนทนา' : 'Play conversation'} disabled={!playerStatus.isLoaded || playerStatus.isBuffering}
+          onPress={startTestAudio} style={[styles.mainPlay, !playerStatus.isLoaded && styles.playLoading]}>
+          {!playerStatus.isLoaded || playerStatus.isBuffering ? <ActivityIndicator color="#202020" /> : <Svg width={48} height={55} viewBox="0 0 48 52" style={{ transform: [{ translateX: 3 }] }}><Polygon points="8,3 44,26 8,49" fill="#FFFFFF" stroke="#202020" strokeWidth={1.75} strokeLinejoin="round" /></Svg>}
+          </Pressable>
         </View>
-      ) : null}
-    </View>
-  );
+        <View style={styles.tip}><PlacementTip language={uiLanguage} /></View>
+      </ScrollView>
+      : showQuestions ? <ScrollView key={currentQuestion.id} contentContainerStyle={styles.questionContent} showsVerticalScrollIndicator={false}>
+        <View style={styles.progress} accessible accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: conversation.questions.length, now: questionIndex + 1 }}>
+          {conversation.questions.map((question, index) => <View key={question.id} style={[styles.segment, index <= questionIndex && styles.segmentActive]} />)}
+        </View>
+        <AppText language={uiLanguage} variant="title" accessibilityRole="header" style={styles.question}>{th ? currentQuestion.promptTh ?? currentQuestion.prompt : currentQuestion.prompt}</AppText>
+        <View style={styles.choices} accessibilityRole="radiogroup">
+          {(th ? currentQuestion.choicesTh ?? currentQuestion.choices : currentQuestion.choices).map((choice, index) => <Pressable key={`${currentQuestion.id}-${index}`} accessibilityRole="radio" accessibilityLabel={choice}
+            accessibilityState={{ checked: answers[currentQuestion.id] === index }} onPress={() => setAnswers(current => ({ ...current, [currentQuestion.id]: index }))}
+            style={[styles.choice, answers[currentQuestion.id] === index && styles.choiceSelected]}>
+            <AppText language={uiLanguage} style={styles.choiceText}>{choice}</AppText>
+          </Pressable>)}
+        </View>
+        <View style={styles.next}><PlacementButton language={uiLanguage} label={th ? 'ถัดไป' : 'NEXT'} disabled={answers[currentQuestion.id] === undefined} onPress={goToNextQuestion} /></View>
+      </ScrollView> : null}
+  </PlacementTablet>;
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: theme.colors.background },
-  content: {
-    flexGrow: 1,
-    paddingTop: theme.spacing.md,
-    paddingHorizontal: 12,
-    paddingBottom: theme.spacing.xl,
-  },
-  activeTestContent: { paddingBottom: 52 },
-  listeningContent: { justifyContent: 'center' },
-  outcomeContent: { justifyContent: 'center' },
-  pageShell: { width: '100%' },
-  calculatingContent: { minHeight: 360, alignItems: 'center', justifyContent: 'center' },
-  audioCardWrap: {
-    width: '100%',
-    maxWidth: 440,
-    alignSelf: 'center',
-    position: 'relative',
-  },
-  audioCardShadow: {
-    ...StyleSheet.absoluteFill,
-    transform: [{ translateX: 5 }, { translateY: 5 }],
-    borderRadius: theme.radii.lg,
-    backgroundColor: theme.colors.shadow,
-  },
-  audioCard: {
-    alignItems: 'center',
-    paddingHorizontal: 24,
-    paddingTop: 10,
-    paddingBottom: 20,
-    borderRadius: theme.radii.lg,
-    backgroundColor: theme.colors.border,
-  },
-  audioCardHeader: { width: '100%', minHeight: 40, justifyContent: 'center', borderBottomWidth: 1, borderBottomColor: '#D5D5D5' },
-  audioCardTitle: { fontSize: 18, lineHeight: 24, textAlign: 'center', fontWeight: theme.typography.weights.bold },
-  audioCardCloseButton: {
-    position: 'absolute',
-    top: 8,
-    right: 9,
-    width: 38,
-    height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 22,
-    zIndex: 2,
-  },
-  listenInstruction: {
-    marginTop: 28,
-    fontSize: 15,
-    lineHeight: 22,
-    textAlign: 'center',
-  },
-  audioControls: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 18,
-    marginTop: 22,
-  },
-  introSkipButton: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center' },
-  mainPlayShadow: {
-    width: 92,
-    height: 92,
-    transform: [{ translateX: 2 }, { translateY: 3 }],
-    borderRadius: 999,
-    backgroundColor: theme.colors.shadow,
-  },
-  mainPlayButton: {
-    width: 92,
-    height: 92,
-    transform: [{ translateX: -2 }, { translateY: -3 }],
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: theme.colors.border,
-    borderRadius: 999,
-    backgroundColor: placementColors.lime,
-  },
-  mainPlayButtonPressed: { transform: [{ translateX: 0 }, { translateY: 0 }], opacity: 0.94 },
-  introProgressTrack: {
-    height: 10,
-    width: '100%',
-    marginTop: 28,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    overflow: 'hidden',
-  },
-  introProgressBase: { ...StyleSheet.absoluteFill, backgroundColor: placementColors.track },
-  introProgressFill: { height: '100%', borderRadius: 999, backgroundColor: placementColors.cyan },
-  timeRow: {
-    width: '100%',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 8,
-  },
-  timeText: { color: theme.colors.text, fontSize: 13, lineHeight: 17 },
-  questionCardWrap: {
-    width: '100%',
-    maxWidth: 440,
-    alignSelf: 'center',
-    position: 'relative',
-  },
-  questionCardShadow: {
-    ...StyleSheet.absoluteFill,
-    transform: [{ translateX: 5 }, { translateY: 6 }],
-    borderRadius: theme.radii.lg,
-    backgroundColor: theme.colors.shadow,
-  },
-  questionCard: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 18,
-    borderRadius: theme.radii.lg,
-    backgroundColor: theme.colors.border,
-  },
-  questionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 52,
-    paddingBottom: 7,
-    borderBottomWidth: 1,
-    borderBottomColor: '#C7C7C7',
-  },
-  questionHeaderTitle: {
-    flex: 1,
-    fontSize: 20,
-    lineHeight: 27,
-    fontWeight: theme.typography.weights.bold,
-    textAlign: 'center',
-  },
-  closeButton: {
-    width: 60,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 22,
-  },
-  questionProgressRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-    marginTop: 14,
-  },
-  questionProgressTrack: {
-    flex: 1,
-    height: 6,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radii.xl,
-    backgroundColor: '#E8E8E8',
-    overflow: 'hidden',
-  },
-  questionProgressFill: {
-    height: '100%',
-    backgroundColor: '#B9E671',
-  },
-  reassuranceBanner: {
-    minHeight: 52,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-    marginTop: 17,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderWidth: 1,
-    borderColor: '#F3C63F',
-    borderRadius: 13,
-    backgroundColor: placementColors.note,
-  },
-  reassuranceText: {
-    flex: 1,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  reassuranceBold: {
-    fontSize: 12,
-    lineHeight: 18,
-    fontWeight: theme.typography.weights.bold,
-  },
-  card: { borderWidth: 1.5, borderColor: theme.colors.border },
-  question: {
-    marginTop: 20,
-    paddingHorizontal: 12,
-    fontSize: 25,
-    lineHeight: 33,
-    fontWeight: theme.typography.weights.bold,
-  },
-  choicesList: { gap: 8, marginTop: 20 },
-  choice: {
-    minHeight: 50,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 8,
-    borderWidth: 1.5,
-    borderColor: '#C1C1C1',
-    borderRadius: 15,
-    backgroundColor: theme.colors.surface,
-  },
-  choiceSelected: { borderColor: '#A8A8A8', backgroundColor: placementColors.paleCyan },
-  choiceText: { flex: 1, fontSize: 16, lineHeight: 23 },
-  nextButtonWrap: { marginTop: 24 },
-  nextButton: {
-    minHeight: 47,
-    borderWidth: 1.5,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radii.xl,
-    backgroundColor: placementColors.blue,
-  },
-  nextButtonDisabled: {
-    backgroundColor: '#CFCFCF',
-  },
-  nextButtonDisabledOpacity: { opacity: 1 },
-  audioTrayRegion: {
-    position: 'relative',
-    zIndex: 2,
-    marginTop: -28,
-    backgroundColor: 'transparent',
-  },
-  audioTrayDock: {
-    borderWidth: 1.5,
-    borderBottomWidth: 0,
-    borderColor: theme.colors.border,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    backgroundColor: theme.colors.surface,
-    overflow: 'visible',
-  },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20 },
+  errorContent: { flex: 1, justifyContent: 'center', padding: 20, gap: 20 },
+  error: { fontSize: 13, lineHeight: 20, color: '#B42318', textAlign: 'center' },
+  stageContent: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 58, paddingBottom: 26, alignItems: 'center' },
+  stageTitle: { color: '#202020', textAlign: 'center', fontSize: 26, lineHeight: 34, fontWeight: '700' },
+  stageDescription: { color: '#202020', textAlign: 'center', fontSize: 12, lineHeight: 20, marginTop: 12 },
+  playArea: { flexGrow: 1, minHeight: 186, width: '100%', alignItems: 'center', justifyContent: 'center', paddingVertical: 24 },
+  mainPlay: { width: 138, height: 138, borderRadius: 80, borderWidth: 2, borderColor: '#202020', backgroundColor: '#BCE875', boxShadow: '3px 4px 0px #202020', alignItems: 'center', justifyContent: 'center' },
+  playLoading: { opacity: 0.6 },
+  tip: { width: '100%', paddingTop: 24 },
+  questionContent: { flexGrow: 1, paddingHorizontal: 14, paddingTop: 16, paddingBottom: 18 },
+  progress: { flexDirection: 'row', gap: 10 },
+  segment: { flex: 1, height: 9, borderRadius: 8, borderWidth: 1, borderColor: '#202020', backgroundColor: '#FFFFFF' },
+  segmentActive: { backgroundColor: '#B9EBF9' },
+  question: { marginTop: 20, color: '#202020', fontSize: 16, lineHeight: 23, fontWeight: '600', paddingHorizontal: 10 },
+  choices: { gap: 8, marginTop: 20 },
+  choice: { minHeight: 45, borderWidth: 1, borderColor: '#CECECE', borderRadius: 11, paddingHorizontal: 12, paddingVertical: 12, justifyContent: 'center', backgroundColor: '#FFFFFF' },
+  choiceSelected: { backgroundColor: '#B9EBF9', borderColor: '#202020' },
+  choiceText: { color: '#202020', fontSize: 13, lineHeight: 20 },
+  next: { marginTop: 'auto', paddingTop: 24 },
 });
