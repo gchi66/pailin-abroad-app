@@ -108,3 +108,19 @@ test('wrong MC selection turns red and the correct choice turns green only after
   assert.ok(graded[0].props.style.some(style => style?.borderColor === '#99C64F'));
   assert.ok(graded[1].props.style.some(style => style?.borderColor === '#FF5858'));
 });
+
+test('authored challenge prompts appear once before the stem in the selected language', () => {
+  const render = loadRenderer();
+  for (const [language, prompt_th, expected] of [
+    ['en', 'คำไหนเหมาะกับประโยคนี้?', 'Which word fits?'],
+    ['th', 'คำไหนเหมาะกับประโยคนี้?', 'คำไหนเหมาะกับประโยคนี้?'],
+    ['th', '  ', 'Which word fits?'],
+  ]) {
+    const question = { ...item, show_prompt: true, prompt: 'Which word fits? [img:runner]', prompt_th };
+    const rendered = nodes(render({ ...props, item: question, language }));
+    const text = rendered.filter(node => node.type === 'AppText').map(node => node.children.join(''));
+    assert.equal(text.filter(value => value === expected).length, 1);
+    assert.ok(text.indexOf(expected) < text.indexOf(item.content.text));
+    assert.ok(!text.some(value => value.includes('[img:')));
+  }
+});

@@ -1,8 +1,9 @@
 import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
 import React, { useState } from 'react';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import { Asset } from 'expo-asset';
 import { Image } from 'expo-image';
-import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
   FadeInDown,
   ReduceMotion,
@@ -29,6 +30,7 @@ export type LessonSectionIntroType =
   | 'common_mistake'
   | 'culture_note'
   | 'phrases_verbs'
+  | 'vocabulary'
   | 'practice'
   | 'speaking_practice';
 
@@ -45,29 +47,33 @@ type LessonRichSectionIntroProps = {
   onClose: () => void;
 };
 
-const TITLE_OUTLINE_OFFSETS = [
-  { x: -1.25, y: 0 },
-  { x: 1.25, y: 0 },
-  { x: 0, y: -1.25 },
-  { x: 0, y: 1.25 },
-  { x: -1, y: -1 },
-  { x: 1, y: -1 },
-  { x: -1, y: 1 },
-  { x: 1, y: 1 },
-] as const;
+const scenes = {
+  conversation: {
+    artwork: require('@/assets/images/lesson-intros/section-intro-1-conversation.webp'),
+    color: '#C5EFFC',
+  },
+  learn: {
+    artwork: require('@/assets/images/lesson-intros/section-intro-2-learn.webp'),
+    color: '#FDF8EB',
+  },
+  practice: {
+    artwork: require('@/assets/images/lesson-intros/section-intro-3-practice.webp'),
+    color: '#C5EFFC',
+  },
+} as const;
 
 const introCopy = {
   prepare: {
     en: {
       title: 'Prepare',
-      body: 'Get familiar with the words you’ll hear in the conversation!',
+      body: 'Learn the key words you’ll hear in the conversation. Tap each word to hear its pronunciation.',
     },
     th: {
       title: 'เตรียมตัว',
-      body: 'ทำความคุ้นเคยกับคำศัพท์ที่คุณจะได้ยินในบทสนทนา',
+      body: 'เรียนรู้คำศัพท์สำคัญในบทสนทนา แตะที่คำเพื่อฟังเสียงอ่าน',
     },
-    artwork: require('@/assets/images/lesson-intros/1-prepare.webp'),
-    palette: { card: '#EAF9FF', text: '#3CBFF2' },
+    artwork: require('@/assets/images/lesson-intros/section-intro-prepare.webp'),
+    scene: 'conversation',
   },
   listen: {
     en: {
@@ -78,8 +84,8 @@ const introCopy = {
       title: 'ฟัง',
       body: 'ฟังบทสนทนาทั้งหมดและเรียนรู้การใช้ภาษาในสถานการณ์จริง',
     },
-    artwork: require('@/assets/images/lesson-intros/2-listen.webp'),
-    palette: { card: '#EAF9FF', text: '#3CBFF2' },
+    artwork: require('@/assets/images/lesson-intros/section-intro-listen.webp'),
+    scene: 'conversation',
   },
   comprehension: {
     en: {
@@ -90,8 +96,8 @@ const introCopy = {
       title: 'เช็กความเข้าใจ',
       body: 'ตรวจสอบว่าคุณเข้าใจบทสนทนามากน้อยแค่ไหน',
     },
-    artwork: require('@/assets/images/lesson-intros/3-check.webp'),
-    palette: { card: '#EAF9FF', text: '#3CBFF2' },
+    artwork: require('@/assets/images/lesson-intros/section-intro-check.webp'),
+    scene: 'conversation',
   },
   transcript: {
     en: {
@@ -102,8 +108,8 @@ const introCopy = {
       title: 'บทสนทนา',
       body: 'อ่านตามและสำรวจบทสนทนาทีละบรรทัด',
     },
-    artwork: require('@/assets/images/lesson-intros/4-transcript.webp'),
-    palette: { card: '#EAF9FF', text: '#3CBFF2' },
+    artwork: require('@/assets/images/lesson-intros/section-intro-transcript.webp'),
+    scene: 'conversation',
   },
   apply: {
     en: {
@@ -114,8 +120,8 @@ const introCopy = {
       title: 'ลองใช้',
       body: 'ลองนำภาษาจากบทสนทนาไปใช้ในสถานการณ์ของคุณเอง',
     },
-    artwork: require('@/assets/images/lesson-intros/5-apply.webp'),
-    palette: { card: '#EAF9FF', text: '#3CBFF2' },
+    artwork: require('@/assets/images/lesson-intros/section-intro-apply.webp'),
+    scene: 'conversation',
   },
   understand: {
     en: {
@@ -126,8 +132,8 @@ const introCopy = {
       title: 'เรียนรู้',
       body: 'เจาะลึกเนื้อหาหลักของบทเรียน พร้อมตัวอย่างจากบทสนทนา',
     },
-    artwork: require('@/assets/images/lesson-intros/6-understand.webp'),
-    palette: { card: '#FFFCE5', text: '#F6D45A' },
+    artwork: require('@/assets/images/lesson-intros/section-intro-understand.webp'),
+    scene: 'learn',
   },
   extra_tip: {
     en: {
@@ -138,8 +144,8 @@ const introCopy = {
       title: 'เคล็ดลับ',
       body: 'เรียนรู้รายละเอียดที่มีประโยชน์เพิ่มเติมจากหัวข้อหลักของบทเรียน',
     },
-    artwork: require('@/assets/images/lesson-intros/7-extra-tips.webp'),
-    palette: { card: '#FFFCE5', text: '#F6D45A' },
+    artwork: require('@/assets/images/lesson-intros/section-intro-extra-tips.webp'),
+    scene: 'learn',
   },
   common_mistake: {
     en: {
@@ -150,8 +156,8 @@ const introCopy = {
       title: 'จุดที่มักผิด',
       body: 'ดูข้อผิดพลาดที่คนไทยมักเจอเมื่อเรียนหัวข้อนี้',
     },
-    artwork: require('@/assets/images/lesson-intros/8-common-mistakes.webp'),
-    palette: { card: '#FFFCE5', text: '#F6D45A' },
+    artwork: require('@/assets/images/lesson-intros/section-intro-common-mistakes.webp'),
+    scene: 'learn',
   },
   culture_note: {
     en: {
@@ -162,44 +168,50 @@ const introCopy = {
       title: 'เกร็ดวัฒนธรรม',
       body: 'เรียนรู้วัฒนธรรมอเมริกันที่กล่าวถึงในบทสนทนา',
     },
-    artwork: require('@/assets/images/lesson-intros/9-culture-note.webp'),
-    palette: { card: '#FFFCE5', text: '#F6D45A' },
+    artwork: require('@/assets/images/lesson-intros/section-intro-culture-note.webp'),
+    scene: 'learn',
   },
   phrases_verbs: {
     en: {
       title: 'Phrases & Verbs',
-      body: 'Explore useful phrases and phrasal verbs from the conversation, with examples you can use every day.',
+      body: 'Explore useful phrases and phrasal verbs from the conversation!',
     },
     th: {
       title: 'วลีและกริยา',
-      body: 'เรียนรู้วลีและ phrasal verbs ที่ใช้ในบทสนทนา พร้อมตัวอย่างที่นำไปใช้ได้ในชีวิตประจำวัน',
+      body: 'เรียนรู้วลีและ phrasal verbs ที่ใช้ในบทสนทนา',
     },
-    artwork: require('@/assets/images/lesson-intros/10-phrases-verbs.webp'),
-    palette: { card: '#FFFCE5', text: '#F6D45A' },
+    artwork: require('@/assets/images/lesson-intros/section-intro-phrases-verbs.webp'),
+    scene: 'learn',
   },
   practice: {
     en: {
-      title: 'Practice',
-      body: 'Put what you learned into practice!',
+      title: 'Grammar',
+      body: 'Put what you learned about the lesson focus into practice!',
     },
     th: {
-      title: 'แบบฝึกหัด',
+      title: 'ไวยากรณ์',
       body: 'นำสิ่งที่คุณได้เรียนรู้มาฝึกใช้จริง',
     },
-    artwork: require('@/assets/images/lesson-intros/11-practice.webp'),
-    palette: { card: '#EDFFD1', text: '#B9E671' },
+    artwork: require('@/assets/images/lesson-intros/section-intro-apply.webp'),
+    scene: 'practice',
+  },
+  vocabulary: {
+    en: { title: 'Vocabulary', body: 'Practice important vocabulary words you heard in the conversation!' },
+    th: { title: 'คำศัพท์', body: 'ฝึกใช้คำศัพท์สำคัญที่ได้ยินในบทสนทนา' },
+    artwork: require('@/assets/images/lesson-intros/section-intro-vocabulary.webp'),
+    scene: 'practice',
   },
   speaking_practice: {
     en: {
-      title: 'Speak',
-      body: 'Put what you learned into practice by speaking out loud!',
+      title: 'Speaking',
+      body: 'Practice your pronunciation and speaking skills with AI feedback!',
     },
     th: {
       title: 'ฝึกพูด',
-      body: 'นำสิ่งที่คุณเรียนรู้มาฝึกพูดออกเสียงจริง',
+      body: 'ฝึกออกเสียงและฝึกพูด พร้อมรับคำแนะนำจาก AI',
     },
-    artwork: require('@/assets/images/lesson-intros/12-speaking.webp'),
-    palette: { card: '#EDFFD1', text: '#B9E671' },
+    artwork: require('@/assets/images/lesson-intros/section-intro-speaking.webp'),
+    scene: 'practice',
   },
 } as const;
 
@@ -215,135 +227,87 @@ export function LessonRichSectionIntro({
   onContinue,
   onClose,
 }: LessonRichSectionIntroProps) {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const config = introCopy[sectionType];
   const copy = config[language];
-  const cardWidth = Math.min(width - 80, 315);
-  const usesCompactTitle = copy.title.length > 13;
-  const usesSingleLineWordTitle = language === 'en' && !copy.title.trim().includes(' ');
-  const usesSingleLineFeatureTitle =
-    language === 'en' && (sectionType === 'culture_note' || sectionType === 'phrases_verbs');
-  const titleLineCount = usesSingleLineWordTitle || usesSingleLineFeatureTitle ? 1 : 2;
+  const scene = scenes[config.scene];
+  const background = Asset.fromModule(scene.artwork);
+  const sceneIsTallerThanArtwork = background.width && background.height
+    && (height - topInset) * background.width > width * background.height;
+  const [contentHeight, setContentHeight] = useState(0);
+  const characterHeight = Math.min(width * 0.64, (contentHeight || width * 1.5) * 0.42, 280);
   const [isLeaving, setIsLeaving] = useState(false);
   const opacity = useSharedValue(1);
-  const screenAnimation = useAnimatedStyle(() => ({ opacity: opacity.value }));
+  const screenAnimation = useAnimatedStyle(() => ({ opacity: opacity.get() }));
 
   const handleContinue = () => {
     if (isLeaving) return;
     setIsLeaving(true);
-    opacity.value = withTiming(0, { duration: 180, reduceMotion: ReduceMotion.System }, (finished) => {
+    opacity.set(withTiming(0, { duration: 180, reduceMotion: ReduceMotion.System }, (finished) => {
       if (finished) runOnJS(onContinue)();
-    });
+    }));
   };
 
   return (
     <Animated.View style={[styles.screen, screenAnimation]}>
-      <ResponsivePageShell style={[styles.topBar, { paddingTop: topInset + 8 }]}>
-        <Pressable
-          motionDisabled
-          accessibilityRole="button"
-          accessibilityLabel={language === 'th' ? 'กลับไปหน้าภาพรวมบทเรียน' : 'Back to lesson overview'}
-          disabled={isLeaving}
-          hitSlop={12}
-          onPress={onClose}
-          style={styles.closeButton}>
-          <MaterialIcons name="close" size={25} color={theme.colors.text} />
-        </Pressable>
-      </ResponsivePageShell>
-
-      <View style={styles.centerArea}>
-        <Animated.View
-          entering={FadeInDown.duration(220).reduceMotion(ReduceMotion.System)}
-          style={styles.cardEntry}>
-          <View style={[styles.card, { width: cardWidth, backgroundColor: config.palette.card }]}>
-            <View pointerEvents="none" style={styles.progressBadgeWrap}>
-              <View style={styles.progressBadgeShadow} />
-              <View style={styles.progressBadge}>
-                <AppText language="en" style={styles.progressBadgeText}>
-                  {badgeLabel ?? `${position} / ${total}`}
-                </AppText>
-              </View>
-            </View>
-
-            <View style={styles.content}>
-              <View style={styles.artworkWrap}>
-                <Image source={config.artwork} contentFit="contain" style={styles.artwork} />
-              </View>
-              <View style={styles.titleWrap}>
-                <AppText
-                  language={language}
-                  numberOfLines={titleLineCount}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.72}
-                  style={[
-                    styles.title,
-                    styles.titleLayer,
-                    styles.titleOutline,
-                    usesCompactTitle ? styles.titleCompact : null,
-                    usesSingleLineFeatureTitle ? styles.titleSingleLineFeature : null,
-                    language === 'th' ? styles.titleThai : null,
-                    { transform: [{ translateX: 3 }, { translateY: 5 }] },
-                  ]}>
-                  {copy.title}
-                </AppText>
-                {TITLE_OUTLINE_OFFSETS.map((offset) => (
-                  <AppText
-                    key={`${offset.x}:${offset.y}`}
-                    language={language}
-                    numberOfLines={titleLineCount}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.72}
-                    style={[
-                      styles.title,
-                      styles.titleLayer,
-                      styles.titleOutline,
-                      usesCompactTitle ? styles.titleCompact : null,
-                      usesSingleLineFeatureTitle ? styles.titleSingleLineFeature : null,
-                      language === 'th' ? styles.titleThai : null,
-                      { transform: [{ translateX: offset.x }, { translateY: offset.y }] },
-                    ]}>
-                    {copy.title}
-                  </AppText>
-                ))}
-                <AppText
-                  language={language}
-                  numberOfLines={titleLineCount}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.72}
-                  style={[
-                    styles.title,
-                    usesCompactTitle ? styles.titleCompact : null,
-                    usesSingleLineFeatureTitle ? styles.titleSingleLineFeature : null,
-                    language === 'th' ? styles.titleThai : null,
-                    { color: config.palette.text },
-                  ]}>
-                  {copy.title}
-                </AppText>
-              </View>
-              <AppText language={language} style={[styles.body, language === 'th' ? styles.bodyThai : null]}>
-                {copy.body}
-              </AppText>
-            </View>
+      <View style={[styles.scene, { marginTop: topInset, backgroundColor: scene.color }]}>
+        <Image
+          accessible={false}
+          source={scene.artwork}
+          contentFit={sceneIsTallerThanArtwork ? 'fill' : 'contain'}
+          contentPosition="top center"
+          style={StyleSheet.absoluteFill}
+        />
+        <ResponsivePageShell style={styles.topBar}>
+          <View style={[styles.raisedSurface, styles.progressBadge]}>
+            <AppText language="en" style={styles.progressBadgeText}>
+              {badgeLabel ?? `${position} / ${total}`}
+            </AppText>
           </View>
-        </Animated.View>
-      </View>
-
-      <View style={styles.footer}>
-        <ResponsivePageShell
-          style={[
-            styles.continueButtonWrap,
-            { paddingBottom: audioTray ? theme.spacing.lg : Math.max(bottomInset, 10) + 16 },
-          ]}>
-          <Button
-            language={language}
-            title={language === 'th' ? 'ไปกันเลย!' : 'LET’S GO!'}
+          <Pressable
+            motionDisabled
+            accessibilityRole="button"
+            accessibilityLabel={language === 'th' ? 'กลับไปหน้าภาพรวมบทเรียน' : 'Back to lesson overview'}
             disabled={isLeaving}
-            onPress={handleContinue}
-            style={styles.continueButton}
-            textStyle={styles.continueButtonText}
-          />
+            hitSlop={12}
+            onPress={onClose}
+            style={styles.closeButton}>
+            <MaterialIcons name="close" size={25} color={theme.colors.text} />
+          </Pressable>
         </ResponsivePageShell>
-        {audioTray}
+
+        <ScrollView
+          style={styles.contentArea}
+          onLayout={({ nativeEvent }) => setContentHeight(nativeEvent.layout.height)}
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}>
+          <Animated.View entering={FadeInDown.duration(220).reduceMotion(ReduceMotion.System)} style={styles.group}>
+            <Image accessible={false} source={config.artwork} contentFit="contain" contentPosition="bottom center"
+              style={{ width: '100%', height: characterHeight }} />
+            <View style={[styles.raisedSurface, styles.card]}>
+              <AppText language={language} style={styles.title}>{copy.title}</AppText>
+              <AppText language={language} style={styles.body}>{copy.body}</AppText>
+            </View>
+          </Animated.View>
+        </ScrollView>
+
+        <View style={styles.footer}>
+          <ResponsivePageShell
+            style={[
+              styles.continueButtonWrap,
+              { paddingBottom: audioTray ? theme.spacing.lg : Math.max(bottomInset, 10) + 16 },
+            ]}>
+            <Button
+              language={language}
+              title={language === 'th' ? 'ไปกันเลย!' : 'LET’S GO!'}
+              disabled={isLeaving}
+              onPress={handleContinue}
+              style={styles.continueButton}
+              textStyle={styles.continueButtonText}
+            />
+          </ResponsivePageShell>
+          {audioTray}
+        </View>
       </View>
     </Animated.View>
   );
@@ -353,141 +317,45 @@ const styles = StyleSheet.create({
   screen: {
     ...StyleSheet.absoluteFill,
     zIndex: 100,
-    backgroundColor: theme.colors.background,
-  },
-  topBar: {
-    minHeight: 70,
-    alignItems: 'flex-end',
-    paddingHorizontal: 20,
-  },
-  closeButton: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  centerArea: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 20,
-    paddingBottom: 10,
-  },
-  cardEntry: {
-    alignItems: 'center',
-  },
-  card: {
-    position: 'relative',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: theme.colors.border,
-    borderRadius: 13,
-    paddingHorizontal: 18,
-    paddingTop: 45,
-    paddingBottom: 34,
-    boxShadow: `5px 5px 0px ${theme.colors.shadow}`,
-  },
-  progressBadgeWrap: {
-    position: 'absolute',
-    top: -22,
-    left: 16,
-    width: 81,
-    height: 47,
-    zIndex: 3,
-  },
-  progressBadgeShadow: {
-    position: 'absolute',
-    top: 3,
-    left: 3,
-    width: 78,
-    height: 44,
-    borderRadius: 10,
-    backgroundColor: theme.colors.shadow,
-  },
-  progressBadge: {
-    width: 78,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: theme.colors.border,
-    borderRadius: 10,
     backgroundColor: theme.colors.surface,
   },
-  progressBadgeText: {
-    color: theme.colors.text,
-    fontFamily: theme.typography.fontFaces.en.bold,
-    fontSize: 17,
-    lineHeight: 22,
+  scene: { flex: 1 },
+  topBar: {
+    paddingTop: 8,
+    paddingLeft: 28,
+    paddingRight: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
-  content: {
+  closeButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  raisedSurface: {
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1.5,
+    borderColor: theme.colors.border,
+  },
+  progressBadge: {
+    minWidth: 72,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    alignItems: 'center',
+    borderRadius: 20,
+    boxShadow: '3px 3px 0px #FFCA40, 4px 4px 0px #1E1E1E',
+  },
+  progressBadgeText: { fontSize: 14, lineHeight: 20, fontWeight: '700' },
+  contentArea: { flex: 1 },
+  content: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12 },
+  group: { width: '85%', maxWidth: 400, alignItems: 'center' },
+  card: {
     width: '100%',
     alignItems: 'center',
-    marginBottom: -30,
-    transform: [{ translateY: -30 }],
+    paddingHorizontal: 18,
+    paddingVertical: 28,
+    borderRadius: 18,
+    boxShadow: '5px 6px 0px #FFCA40, 6px 7px 0px #1E1E1E',
   },
-  artworkWrap: {
-    width: '96%',
-    height: 180,
-    maxWidth: 275,
-    marginTop: 0,
-    marginBottom: -6,
-  },
-  artwork: {
-    width: '100%',
-    height: '100%',
-  },
-  title: {
-    width: '100%',
-    color: '#A6D957',
-    fontFamily: theme.typography.fontFaces.en.bold,
-    fontSize: 48,
-    lineHeight: 56,
-    textAlign: 'center',
-    letterSpacing: -1,
-  },
-  titleWrap: {
-    width: '100%',
-    position: 'relative',
-    alignItems: 'center',
-  },
-  titleLayer: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-  },
-  titleOutline: {
-    color: theme.colors.text,
-  },
-  titleCompact: {
-    fontSize: 39,
-    lineHeight: 47,
-  },
-  titleSingleLineFeature: {
-    fontSize: 35,
-    lineHeight: 43,
-  },
-  titleThai: {
-    fontSize: 37,
-    lineHeight: 46,
-    letterSpacing: 0,
-  },
-  body: {
-    width: '100%',
-    maxWidth: 275,
-    marginTop: 24,
-    color: theme.colors.text,
-    fontSize: 15,
-    lineHeight: 22,
-    fontWeight: theme.typography.weights.medium,
-    textAlign: 'center',
-  },
-  bodyThai: {
-    fontSize: 15,
-    lineHeight: 23,
-  },
+  title: { fontSize: 40, lineHeight: 48, fontWeight: '700', textAlign: 'center' },
+  body: { marginTop: 14, fontSize: 14, lineHeight: 21, fontWeight: '500', textAlign: 'center' },
   footer: {
     paddingTop: 3,
   },

@@ -1004,18 +1004,16 @@ export function ExerciseBankSessionScreen() {
                 currentResult?.correct ? styles.questionInstructionsCorrect : null,
                 currentResult && !currentResult.correct ? styles.questionInstructionsIncorrect : null,
               ]}>
-                {isJudgmentQuestion ? (
+                {isJudgmentQuestion && isJudgmentRewriteStage && !currentResult ? (
                   <View style={styles.promptInstructionSlot}>
-                    {isJudgmentRewriteStage && !currentResult ? (
-                      <AppText language={uiLanguage} variant="body" style={styles.judgmentStageSuccess}>
-                        <AppText language={uiLanguage} style={styles.judgmentStageSuccessAccent}>
-                          {uiLanguage === 'th' ? 'ทำได้ดี!' : 'Good work!'}
-                        </AppText>
-                        {uiLanguage === 'th' ? ' ประโยคนี้ไม่ถูกต้อง' : ' It is incorrect.'}
+                    <AppText language={uiLanguage} variant="body" style={styles.judgmentStageSuccess}>
+                      <AppText language={uiLanguage} style={styles.judgmentStageSuccessAccent}>
+                        {uiLanguage === 'th' ? 'ทำได้ดี!' : 'Good work!'}
                       </AppText>
-                    ) : null}
+                      {uiLanguage === 'th' ? ' ประโยคนี้ไม่ถูกต้อง' : ' It is incorrect.'}
+                    </AppText>
                   </View>
-                ) : (
+                ) : currentQuestion.exercise.prompt ? (
                   <View style={usesSharedAnswerFooter ? styles.promptInstructionSlot : null}>
                     <AppText
                       language={uiLanguage}
@@ -1030,7 +1028,7 @@ export function ExerciseBankSessionScreen() {
                       {currentQuestion.exercise.prompt}
                     </AppText>
                   </View>
-                )}
+                ) : null}
                 {!usesSharedAnswerFooter && currentQuestion.exercise.examples?.[0] ? (
                   <ExamplePanel
                     key={currentQuestion.id}

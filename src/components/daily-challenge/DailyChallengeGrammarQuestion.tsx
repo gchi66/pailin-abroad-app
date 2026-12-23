@@ -60,8 +60,10 @@ export function DailyChallengeGrammarQuestion({
     if (!key || promptImages.has(key)) continue;
     promptImages.set(key, { image_key: key, url: lessonImageUrl(key), alt_text: match[2]?.trim() || '' });
   }
-  // Match the focused lesson and Exercise Bank headers; no extra instruction row.
   const th = language === 'th';
+  const englishPrompt = item.prompt?.replace(PROMPT_IMAGE_RE, '').trim();
+  const thaiPrompt = th ? item.prompt_th?.replace(PROMPT_IMAGE_RE, '').trim() : '';
+  const prompt = item.show_prompt && (thaiPrompt || englishPrompt);
   const sectionLabel = type === 'multiple_choice' ? (th ? 'เลือกคำตอบ' : 'CHOOSE THE ANSWER')
     : isJudgment ? (needsRewrite ? (th ? 'แก้ไขประโยค' : 'FIX IT!') : (th ? 'ประโยคนี้ถูกต้องไหม' : 'IS THIS CORRECT?'))
     : type === 'fill_blank' ? (th ? 'เติมคำในช่องว่าง' : 'FILL IN THE BLANK')
@@ -90,6 +92,9 @@ export function DailyChallengeGrammarQuestion({
         <View style={styles.sectionLabel}><PracticeSectionLabel icon={sectionIcon} label={sectionLabel} language={language} /></View>
         <Image source={pailin} style={styles.pailin} resizeMode="contain" />
       </View>
+      {prompt ? (
+        <AppText language={thaiPrompt ? 'th' : 'en'} variant="body" style={styles.instruction}>{prompt}</AppText>
+      ) : null}
       {audioOnly ? (
         <PracticeSurface style={[styles.questionSurface, styles.lessonFillBlankSurface]}>
           <View style={styles.lessonFillBlankContent}>
@@ -207,6 +212,7 @@ const styles = StyleSheet.create({
   promptImageWrap: { width: '100%', alignItems: 'center', marginBottom: 16 },
   promptImage: { width: '100%', maxWidth: 320, height: 220 },
   questionTop: { height: 72, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
+  instruction: { fontSize: 15, lineHeight: 22, marginVertical: 8 },
   sectionLabel: { paddingBottom: 12 },
   pailin: { width: 86, height: 86, marginRight: 16, marginBottom: -1 },
   questionSurface: { minHeight: 70, backgroundColor: '#D9F4FF', paddingHorizontal: 16, paddingVertical: 16, justifyContent: 'center' },

@@ -167,6 +167,7 @@ const LESSON_SECTION_INTRO_TYPES = new Set<LessonSectionIntroType>([
   'common_mistake',
   'culture_note',
   'phrases_verbs',
+  'vocabulary',
   'practice',
 ]);
 const TAB_BAR_LABELS: Record<UiLanguage, { home: string; pathway: string; exercises: string; lessons: string; resources: string; more: string }> = {
@@ -1129,6 +1130,7 @@ const MASTER_ORDER = [
   'common_mistake',
   'culture_note',
   'phrases_verbs',
+  'vocabulary',
   'practice',
 ] as const;
 

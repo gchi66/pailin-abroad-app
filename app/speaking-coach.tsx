@@ -14,24 +14,19 @@ import {
   useAudioPlayer,
   useAudioPlayerStatus,
   useAudioRecorder,
-  useAudioRecorderState,
 } from 'expo-audio';
 import { Redirect, Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Animated,
   AppState,
-  Easing,
   Platform,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useReducedMotion } from 'react-native-reanimated';
 
 import {
   createOrResumeSpeakingSession,
@@ -53,12 +48,9 @@ import {
 } from '@/src/lib/lesson-content-language';
 import { AppText } from '@/src/components/ui/AppText';
 import { Button } from '@/src/components/ui/Button';
-import { Card } from '@/src/components/ui/Card';
-import { DisclosureContent, FeedbackEntrance } from '@/src/components/ui/MotionEffects';
 import { PageLoadingState } from '@/src/components/ui/PageLoadingState';
-import { Stack as UiStack } from '@/src/components/ui/Stack';
 import { LessonRichSectionIntro } from '@/src/components/lesson/LessonRichSectionIntro';
-import { PracticeAnswerFooter, practiceColors, practiceNeoShadowStyle } from '@/src/components/practice/PracticeExerciseUI';
+import { practiceColors, practiceNeoShadowStyle } from '@/src/components/practice/PracticeExerciseUI';
 import { SpeakingCoachLoader } from '@/src/components/speaking/SpeakingCoachLoader';
 import { posthog } from '@/src/config/posthog';
 import { useUiLanguage } from '@/src/context/ui-language-context';
@@ -66,29 +58,15 @@ import { theme } from '@/src/theme/theme';
 import conversationPracticeImage from '@/assets/images/speaking-coach/conversation-practice.png';
 import correctFeedbackSound from '@/assets/audio/correct-sound-effect.mp3';
 import incorrectFeedbackSound from '@/assets/audio/wrong-sound-effect.mp3';
-import audioRedoImage from '@/assets/images/speaking-coach/audio-redo.png';
 import celebrateWhiteImage from '@/assets/images/speaking-coach/celebrate-white.png';
 import lightBulbImage from '@/assets/images/speaking-coach/light-bulb.png';
 import microphoneWhiteImage from '@/assets/images/speaking-coach/mic-white.png';
-import pailinCantHearImage from '@/assets/images/speaking-coach/pailin-cant-hear.webp';
-import pailinDoTheTaskImage from '@/assets/images/speaking-coach/pailin-do-the-task.webp';
-import pailinGoodJobImage from '@/assets/images/speaking-coach/pailin-good-job.webp';
-import pailinSetCompleteImage from '@/assets/images/speaking-coach/pailin-set-complete.webp';
+import pailinCantHearImage from '@/assets/images/speaking-coach/speaking-practice-cant-understand.webp';
+import pailinDoTheTaskImage from '@/assets/images/speaking-coach/speaking-practice-pailin.webp';
+import pailinGoodJobImage from '@/assets/images/speaking-coach/speaking-practice-good-job.webp';
 import pailinTimeToSpeakImage from '@/assets/images/speaking-coach/pailin-time-to-speak.webp';
-import pailinTryAgainImage from '@/assets/images/speaking-coach/pailin-try-again.webp';
-import pauseBlueImage from '@/assets/images/speaking-coach/pause-blue.png';
-import pauseGreenImage from '@/assets/images/speaking-coach/pause-green.png';
-import pauseRedImage from '@/assets/images/speaking-coach/pause-red.png';
-import playBlueImage from '@/assets/images/speaking-coach/play-blue.png';
-import playGreenImage from '@/assets/images/speaking-coach/play-green.png';
-import playRedImage from '@/assets/images/speaking-coach/play-red.png';
+import pailinTryAgainImage from '@/assets/images/speaking-coach/speaking-practice-try-again.webp';
 import pronunciationPracticeImage from '@/assets/images/speaking-coach/pronunciation-practice.png';
-import speakerBlueImage from '@/assets/images/speaking-coach/speaker-blue.png';
-import speakerGreyImage from '@/assets/images/speaking-coach/speaker-grey.png';
-import starsGreenImage from '@/assets/images/speaking-coach/stars-green.png';
-import starsRedImage from '@/assets/images/speaking-coach/stars-red.png';
-import starsYellowImage from '@/assets/images/speaking-coach/stars-yellow.png';
-import stopRecordRedImage from '@/assets/images/speaking-coach/stop-record-red.png';
 import thaiToEnglishImage from '@/assets/images/speaking-coach/thai-to-english.png';
 import {
   SpeakingCoachLesson,
@@ -99,10 +77,15 @@ import {
   SpeakingEvaluation,
   SpeakingEvaluationStatus,
   SpeakingPracticeType,
-  PronunciationAssessmentToken,
 } from '@/src/types/speaking-coach';
 
-type ScreenPhase = 'prompt' | 'recording' | 'review' | 'evaluating' | 'feedback' | 'correct';
+type ScreenPhase = 'prompt' | 'recording' | 'evaluation_error' | 'evaluating' | 'feedback' | 'correct';
+
+type RecordedAnswer = {
+  uri: string;
+  file: { name: string; mimeType: string };
+  submissionId: string;
+};
 
 type ActiveQuestion = {
   practiceSet: SpeakingCoachPracticeSet;
@@ -156,51 +139,6 @@ const SPEAKING_RECORDING_FILE =
     ? { name: 'speaking-recording.wav', mimeType: 'audio/wav' }
     : { name: 'speaking-recording.m4a', mimeType: 'audio/mp4' };
 
-const TYPE_COPY: Record<
-  SpeakingPracticeType,
-  { eyebrow: string; title: string; subtitle: string; recordLabel: string }
-> = {
-  pronunciation: {
-    eyebrow: 'PRONUNCIATION PRACTICE',
-    title: 'Listen, then repeat!',
-    subtitle: '',
-    recordLabel: 'Tap to repeat',
-  },
-  open: {
-    eyebrow: 'CONVERSATION PRACTICE',
-    title: 'Let’s chat!',
-    subtitle: 'Answer the question below.',
-    recordLabel: 'Tap to answer',
-  },
-  translation: {
-    eyebrow: 'THAI TO ENGLISH',
-    title: 'Say it in English!',
-    subtitle: 'Translate the sentence below.',
-    recordLabel: 'Tap to speak',
-  },
-};
-
-const THAI_TYPE_COPY: typeof TYPE_COPY = {
-  pronunciation: {
-    eyebrow: 'ฝึกการออกเสียง',
-    title: 'ฟังแล้วพูดตาม',
-    subtitle: '',
-    recordLabel: 'แตะเพื่อพูดตาม',
-  },
-  open: {
-    eyebrow: 'ฝึกบทสนทนา',
-    title: 'มาคุยกัน!',
-    subtitle: 'ตอบคำถามด้านล่าง',
-    recordLabel: 'แตะเพื่อตอบ',
-  },
-  translation: {
-    eyebrow: 'แปลไทยเป็นอังกฤษ',
-    title: 'พูดเป็นภาษาอังกฤษ!',
-    subtitle: 'แปลประโยคด้านล่าง',
-    recordLabel: 'แตะเพื่อพูด',
-  },
-};
-
 const WELCOME_PRACTICE_COPY = {
   en: {
     pronunciation: {
@@ -238,71 +176,6 @@ const WELCOME_PRACTICE_COPY = {
   },
 } as const;
 
-const SET_COMPLETION_COPY: Record<
-  SpeakingPracticeType,
-  { action: string; singular: string; plural: string }
-> = {
-  pronunciation: { action: 'pronouncing', singular: 'sentence', plural: 'sentences' },
-  open: { action: 'answering', singular: 'question', plural: 'questions' },
-  translation: { action: 'translating', singular: 'sentence', plural: 'sentences' },
-};
-
-const OUTCOME_LABELS: Record<SpeakingEvaluationStatus, string> = {
-  pass: 'Correct',
-  retry: 'Needs retry',
-  continue_with_correction: 'Final correction',
-  unclear_audio: 'Unclear audio',
-};
-
-const SCORE_NUMBER_OUTLINE_OFFSETS = [
-  { x: -1.25, y: 0 },
-  { x: 1.25, y: 0 },
-  { x: 0, y: -1.25 },
-  { x: 0, y: 1.25 },
-  { x: -1, y: -1 },
-  { x: 1, y: -1 },
-  { x: -1, y: 1 },
-  { x: 1, y: 1 },
-] as const;
-
-function SetCompletionScoreNumber({ value, fill }: { value: number; fill: string }) {
-  const text = String(value);
-  return (
-    <View style={styles.setProgressNumberWrap}>
-      <AppText
-        language="en"
-        style={[styles.setProgressNumber, styles.setProgressNumberOutline, { transform: [{ translateX: 3 }, { translateY: 4 }] }]}
-      >
-        {text}
-      </AppText>
-      {SCORE_NUMBER_OUTLINE_OFFSETS.map(({ x, y }) => (
-        <AppText
-          key={`${x}:${y}`}
-          language="en"
-          style={[styles.setProgressNumber, styles.setProgressNumberOutline, { transform: [{ translateX: x }, { translateY: y }] }]}
-        >
-          {text}
-        </AppText>
-      ))}
-      <AppText language="en" style={[styles.setProgressNumber, { color: fill }]}>{text}</AppText>
-    </View>
-  );
-}
-
-const THAI_OUTCOME_LABELS: Record<SpeakingEvaluationStatus, string> = {
-  pass: 'ถูกต้อง',
-  retry: 'ต้องลองใหม่',
-  continue_with_correction: 'คำแนะนำสุดท้าย',
-  unclear_audio: 'เสียงไม่ชัด',
-};
-
-const formatDuration = (durationMillis: number) => {
-  const totalSeconds = Math.max(0, Math.round(durationMillis / 1000));
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes}:${String(seconds).padStart(2, '0')}`;
-};
-
 const lessonLevel = (lessonExternalId: string) => lessonExternalId.split('.', 1)[0] || lessonExternalId;
 
 const lessonOptionLabel = (lessonExternalId: string) => {
@@ -321,102 +194,7 @@ const switchAudioSession = async (allowsRecording: boolean, playsInSilentMode = 
   await setIsAudioActiveAsync(true);
 };
 
-function PlaybackButton({
-  label,
-  onPress,
-  playing,
-  disabled = false,
-}: {
-  label: string;
-  onPress: () => void;
-  playing: boolean;
-  disabled?: boolean;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      disabled={disabled}
-      onPress={onPress}
-      style={[styles.playbackButton, disabled ? styles.playbackButtonDisabled : null]}
-    >
-      <View style={styles.playbackIcon}>
-        <MaterialIcons name={playing ? 'pause' : 'play-arrow'} size={22} color={theme.colors.surface} />
-      </View>
-      <AppText variant="caption" style={styles.playbackLabel}>
-        {label}
-      </AppText>
-    </Pressable>
-  );
-}
-
-function PulsingRecordingControl({ onPress }: { onPress: () => void }) {
-  const pulse = useRef(new Animated.Value(0)).current;
-  const breath = useRef(new Animated.Value(0)).current;
-  const reduceMotion = useReducedMotion();
-
-  useEffect(() => {
-    if (reduceMotion) {
-      pulse.setValue(0);
-      breath.setValue(0);
-      return;
-    }
-    const animation = Animated.loop(
-      Animated.timing(pulse, {
-        toValue: 1,
-        duration: 1_000,
-        easing: Easing.out(Easing.ease),
-        useNativeDriver: true,
-      })
-    );
-    const breathingAnimation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(breath, {
-          toValue: 1,
-          duration: 800,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(breath, {
-          toValue: 0,
-          duration: 800,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ])
-    );
-    animation.start();
-    breathingAnimation.start();
-
-    return () => {
-      animation.stop();
-      breathingAnimation.stop();
-      pulse.setValue(0);
-      breath.setValue(0);
-    };
-  }, [breath, pulse, reduceMotion]);
-
-  return (
-    <View style={styles.recordingPulseContainer}>
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          styles.recordingPulseRing,
-          {
-            opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.42, 0] }),
-            transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.35] }) }],
-          },
-        ]}
-      />
-      <Animated.View style={{ transform: [{ scale: breath.interpolate({ inputRange: [0, 1], outputRange: [1, 1.025] }) }] }}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Stop recording" onPress={onPress}>
-          <Image source={stopRecordRedImage} contentFit="contain" style={styles.pronunciationRecordControl} />
-        </Pressable>
-      </Animated.View>
-    </View>
-  );
-}
-
-function RecordingButtonEmphasis({ children }: { children: React.ReactNode }) {
+function RecordingButtonEmphasis() {
   return (
     <View style={styles.recordingButtonEmphasis}>
       <View pointerEvents="none" style={[styles.recordingEmphasisRay, styles.recordingEmphasisLeftTop]} />
@@ -425,35 +203,14 @@ function RecordingButtonEmphasis({ children }: { children: React.ReactNode }) {
       <View pointerEvents="none" style={[styles.recordingEmphasisRay, styles.recordingEmphasisRightTop]} />
       <View pointerEvents="none" style={[styles.recordingEmphasisRay, styles.recordingEmphasisRightMiddle]} />
       <View pointerEvents="none" style={[styles.recordingEmphasisRay, styles.recordingEmphasisRightBottom]} />
-      {children}
     </View>
   );
 }
 
-function PracticeProgress({ practiceSet, question }: ActiveQuestion) {
+function PracticeProgress({ position, total }: { position: number; total: number }) {
   return (
-    <View style={styles.progressRow} accessibilityLabel={`Question ${question.position} of ${practiceSet.question_count}`}>
-      {Array.from({ length: practiceSet.question_count }, (_, index) => (
-        <React.Fragment key={index}>
-          {index > 0 ? <View style={styles.progressConnector} /> : null}
-          <View
-            style={[styles.progressDot, index + 1 === question.position ? styles.progressDotActive : null]}
-          />
-        </React.Fragment>
-      ))}
-    </View>
-  );
-}
-
-function CompletedSetProgress({ questionCount }: { questionCount: number }) {
-  return (
-    <View style={styles.progressRow} accessibilityLabel={`All ${questionCount} questions completed`}>
-      {Array.from({ length: questionCount }, (_, index) => (
-        <React.Fragment key={index}>
-          {index > 0 ? <View style={[styles.progressConnector, styles.progressConnectorComplete]} /> : null}
-          <View style={[styles.progressDot, styles.progressDotActive]} />
-        </React.Fragment>
-      ))}
+    <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: total, now: position }} style={styles.progressTrack}>
+      <View style={[styles.progressFill, { width: `${100 * position / Math.max(1, total)}%` }]} />
     </View>
   );
 }
@@ -482,145 +239,6 @@ function WelcomePracticeCard({
         <Image source={copy.image} contentFit="contain" style={styles.welcomePracticeIcon} />
       </View>
     </View>
-  );
-}
-
-function PronunciationPlaybackButton({
-  label,
-  playing,
-  tone = 'blue',
-  disabled = false,
-  onPress,
-}: {
-  label: string;
-  playing: boolean;
-  tone?: 'blue' | 'red';
-  disabled?: boolean;
-  onPress: () => void;
-}) {
-  const icon = tone === 'red'
-    ? (playing ? pauseRedImage : playRedImage)
-    : (playing ? pauseBlueImage : playBlueImage);
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Play ${label}`}
-      disabled={disabled}
-      onPress={onPress}
-      style={[
-        styles.pronunciationPlaybackButton,
-        disabled ? styles.playbackButtonDisabled : null,
-      ]}
-    >
-      <Image source={icon} contentFit="contain" style={styles.pronunciationPlaybackIcon} />
-      <AppText variant="caption" style={styles.pronunciationPlaybackLabel}>{label}</AppText>
-    </Pressable>
-  );
-}
-
-function PailinCoachBubble({
-  tone,
-  instruction,
-  language = 'en',
-  plain = false,
-  overlapCard = false,
-  shiftRight = false,
-}: {
-  tone: 'instruction' | 'success' | 'error' | 'unclear';
-  instruction: string;
-  language?: LessonContentLanguage;
-  plain?: boolean;
-  overlapCard?: boolean;
-  shiftRight?: boolean;
-}) {
-  const image = tone === 'success'
-    ? pailinGoodJobImage
-    : tone === 'unclear'
-      ? pailinCantHearImage
-      : tone === 'error'
-        ? pailinTryAgainImage
-        : pailinDoTheTaskImage;
-  const message = tone === 'success'
-    ? (language === 'th' ? 'ถูกต้อง!' : 'Correct!')
-    : tone === 'unclear'
-      ? (language === 'th' ? 'อืม... พูดว่าอะไรนะ?' : 'Hmm...what was that?')
-      : tone === 'error'
-        ? (language === 'th' ? 'ยังไม่ถูกนะ!' : 'Not quite!')
-        : instruction;
-
-  return (
-    <View style={[
-      styles.pronunciationCoachRow,
-      overlapCard ? styles.pronunciationCoachRowOverlap : null,
-      overlapCard && tone === 'unclear' ? styles.pronunciationCoachRowOverlapUnclear : null,
-      shiftRight ? styles.pronunciationCoachRowShiftRight : null,
-    ]}>
-      <Image
-        source={image}
-        contentFit="contain"
-        style={[
-          styles.pronunciationCoachImage,
-          overlapCard && tone === 'success' ? styles.pronunciationCoachImageOverlapSuccess : null,
-          overlapCard && tone === 'error' ? styles.pronunciationCoachImageOverlapError : null,
-          overlapCard && tone === 'unclear' ? styles.pronunciationCoachImageOverlapUnclear : null,
-        ]}
-      />
-      <View
-        style={[
-          styles.pronunciationCoachBubble,
-          plain ? styles.pronunciationCoachMessagePlain : null,
-          overlapCard ? styles.pronunciationCoachMessageOverlap : null,
-          overlapCard && tone === 'unclear' ? styles.pronunciationCoachMessageOverlapUnclear : null,
-          tone === 'success'
-            ? (plain ? styles.pronunciationCoachMessagePlainSuccess : styles.pronunciationCoachBubbleSuccess)
-            : tone === 'unclear'
-              ? (plain ? styles.pronunciationCoachMessagePlainUnclear : styles.pronunciationCoachBubbleUnclear)
-              : tone === 'error'
-                ? (plain ? styles.pronunciationCoachMessagePlainError : styles.pronunciationCoachBubbleError)
-                : (plain ? styles.pronunciationCoachMessagePlainInstruction : styles.pronunciationCoachBubbleInstruction),
-          overlapCard && tone === 'instruction' ? styles.pronunciationCoachMessageOverlapInstruction : null,
-        ]}
-      >
-        <AppText
-          language={language}
-          variant="caption"
-          style={[
-            styles.pronunciationCoachMessage,
-            plain ? styles.pronunciationCoachMessagePlainText : null,
-            plain && tone === 'success' ? styles.pronunciationCoachMessageSuccess : null,
-            plain && tone === 'unclear' ? styles.pronunciationCoachMessageUnclear : null,
-            plain && tone === 'error' ? styles.pronunciationCoachMessageError : null,
-          ]}
-        >
-          {message}
-        </AppText>
-        {tone === 'success' ? (
-          <MaterialIcons name="check-circle" size={18} color="#9DD94A" />
-        ) : tone === 'error' ? (
-          <MaterialIcons name="cancel" size={18} color="#FF6268" />
-        ) : null}
-      </View>
-    </View>
-  );
-}
-
-function TargetSentenceAssessment({ tokens }: { tokens: PronunciationAssessmentToken[] }) {
-  return (
-    <AppText
-      variant="body"
-      accessibilityLabel={tokens.map((token) => token.text).join('')}
-      style={styles.assessmentSentence}
-    >
-      {tokens.map((token, index) => (
-        <Text
-          key={`${index}-${token.text}`}
-          style={token.status === 'clear' ? undefined : styles.assessmentProblemWord}
-        >
-          {token.text}
-        </Text>
-      ))}
-    </AppText>
   );
 }
 
@@ -683,23 +301,24 @@ function SpeakingCoachTestScreen() {
   const [questionIndex, setQuestionIndex] = useState(0);
   const [phase, setPhase] = useState<ScreenPhase>('prompt');
   const [recordedUri, setRecordedUri] = useState<string | null>(null);
-  const [recordedDurationMillis, setRecordedDurationMillis] = useState(0);
-  const [recordedFile, setRecordedFile] = useState(SPEAKING_RECORDING_FILE);
   const [evaluation, setEvaluation] = useState<SpeakingEvaluation | null>(null);
   const [instructionalAttemptNumber, setInstructionalAttemptNumber] = useState<1 | 2>(1);
   const [previousAttemptId, setPreviousAttemptId] = useState<string | null>(null);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [clientSubmissionId, setClientSubmissionId] = useState<string | null>(null);
+  const [failedRecording, setFailedRecording] = useState<RecordedAnswer | null>(null);
+  const submitting = useRef(false);
   const [skipPending, setSkipPending] = useState(false);
   const [showExample, setShowExample] = useState(false);
   const [completedPracticeSetId, setCompletedPracticeSetId] = useState<number | null>(null);
   const [locallyCorrectQuestionIds, setLocallyCorrectQuestionIds] = useState<number[]>([]);
   const [advancePending, setAdvancePending] = useState(false);
   const fullLessonPromiseRef = useRef<Promise<SpeakingCoachLesson> | null>(null);
-  const questionPresentedAtRef = useRef(Date.now());
+  const questionPresentedAtRef = useRef(0);
   const promptPlayedForQuestionRef = useRef(false);
   const recordingOrdinalRef = useRef(0);
   const captureTraceRef = useRef<CaptureTrace | null>(null);
+  const captureStage = useRef<'idle' | 'starting' | 'recording' | 'stopping'>('idle');
+  const micHeld = useRef(false);
+  const [preparing, setPreparing] = useState(false);
   const screenFocusedRef = useRef(false);
 
   useEffect(() => {
@@ -720,7 +339,6 @@ function SpeakingCoachTestScreen() {
   }, [routeLessonLanguage]);
 
   const recorder = useAudioRecorder(SPEAKING_RECORDING_OPTIONS);
-  const recorderState = useAudioRecorderState(recorder, 200);
 
   const levelOptions = useMemo(
     () => Array.from(new Set(lessonOptions.map((option) => lessonLevel(option.lesson_external_id)))),
@@ -730,7 +348,7 @@ function SpeakingCoachTestScreen() {
     () => lessonOptions.filter((option) => lessonLevel(option.lesson_external_id) === selectedLevel),
     [lessonOptions, selectedLevel]
   );
-  const lessonSelectionDisabled = loading || phase === 'recording' || phase === 'evaluating';
+  const lessonSelectionDisabled = preparing || loading || phase === 'recording' || phase === 'evaluating';
 
   const questions = useMemo<ActiveQuestion[]>(
     () =>
@@ -784,7 +402,7 @@ function SpeakingCoachTestScreen() {
   });
   const recorderRef = useRef(recorder);
 
-  recorderRef.current = recorder;
+  useEffect(() => { recorderRef.current = recorder; }, [recorder]);
 
   const recorderDiagnostic = (): RecorderDiagnostic => {
     const status = recorder.getStatus();
@@ -842,27 +460,33 @@ function SpeakingCoachTestScreen() {
   useFocusEffect(
     useCallback(() => {
       screenFocusedRef.current = true;
-      return () => {
-        screenFocusedRef.current = false;
-        const activeRecorder = recorderRef.current;
+      const cancelCapture = () => {
+        micHeld.current = false;
+        // Pending starts observe micHeld after each native await. A pending
+        // stop already owns the transition back to playback.
+        if (captureStage.current !== 'recording') return;
+        captureStage.current = 'stopping';
         void (async () => {
           try {
-            if (activeRecorder.getStatus().isRecording) {
-              await activeRecorder.stop();
-            }
+            await recorderRef.current.stop();
           } catch (error) {
-            // Expo may release hook-owned native objects before an unmount
-            // cleanup runs. A released recorder is already unable to capture.
             if (!isReleasedAudioObjectError(error)) {
               console.warn('[speaking-capture-cleanup] Could not stop recorder', error);
             }
-          }
-          try {
-            await switchAudioSession(false);
-          } catch (error) {
-            console.warn('[speaking-capture-cleanup] Could not restore playback session', error);
+          } finally {
+            await switchAudioSession(false).catch(() => {});
+            captureStage.current = 'idle';
+            setPhase('prompt');
           }
         })();
+      };
+      const subscription = AppState.addEventListener('change', state => {
+        if (state === 'background') cancelCapture();
+      });
+      return () => {
+        subscription.remove();
+        screenFocusedRef.current = false;
+        cancelCapture();
       };
     }, [])
   );
@@ -915,8 +539,8 @@ function SpeakingCoachTestScreen() {
     setEvaluation(null);
     setInstructionalAttemptNumber(1);
     setPreviousAttemptId(null);
-    setSubmitError(null);
-    setClientSubmissionId(null);
+    setFailedRecording(null);
+
     setCompletedPracticeSetId(null);
     setLocallyCorrectQuestionIds([]);
     fullLessonPromiseRef.current = null;
@@ -987,14 +611,13 @@ function SpeakingCoachTestScreen() {
     incorrectFeedbackPlayer.pause();
     setPhase('prompt');
     setRecordedUri(null);
-    setRecordedDurationMillis(0);
-    setRecordedFile(SPEAKING_RECORDING_FILE);
+
     setShowExample(false);
     setEvaluation(null);
     setInstructionalAttemptNumber(1);
     setPreviousAttemptId(null);
-    setSubmitError(null);
-    setClientSubmissionId(null);
+    setFailedRecording(null);
+
   };
 
   const goToQuestion = (nextIndex: number) => {
@@ -1270,6 +893,10 @@ function SpeakingCoachTestScreen() {
   };
 
   const startRecording = async () => {
+    if (captureStage.current !== 'idle' || skipPending) return;
+    micHeld.current = true;
+    captureStage.current = 'starting';
+    setPreparing(true);
     const requestedAt = Date.now();
     const trace: CaptureTrace = {
       submissionId: Crypto.randomUUID(),
@@ -1286,43 +913,37 @@ function SpeakingCoachTestScreen() {
       trace.permissionMs = Date.now() - permissionStarted;
       if (!permission.granted) {
         captureDiagnostic('start_error', trace, { error_code: 'permission_denied' });
-        Alert.alert('Microphone permission needed', 'Allow microphone access to test voice recording.');
+        Alert.alert(tr('Microphone permission needed', 'ต้องอนุญาตให้ใช้ไมโครโฟน'), tr('Allow microphone access to record your answer.', 'อนุญาตให้ใช้ไมโครโฟนเพื่อบันทึกคำตอบของคุณ'));
         return;
       }
-      if (!screenFocusedRef.current) return;
+      if (!micHeld.current || !screenFocusedRef.current) return;
       promptPlayer.pause();
       recordingPlayer.pause();
       setRecordedUri(null);
-      setRecordedDurationMillis(0);
-      setRecordedFile(SPEAKING_RECORDING_FILE);
-      setClientSubmissionId(trace.submissionId);
-      setSubmitError(null);
+
+      setFailedRecording(null);
       const audioSessionStarted = Date.now();
       await switchAudioSession(true);
       trace.audioSessionMs = Date.now() - audioSessionStarted;
       trace.statusAfterAudioSession = recorderDiagnostic();
-      if (!screenFocusedRef.current) {
+      if (!micHeld.current || !screenFocusedRef.current) {
         await switchAudioSession(false);
         return;
       }
       // Passing the options forces iOS to create a fresh AVAudioRecorder and
       // output URL. Reusing the stopped WAV recorder fails after its file has
-      // been opened for review playback.
+      // been opened for playback.
       const prepareStarted = Date.now();
       await recorder.prepareToRecordAsync(SPEAKING_RECORDING_OPTIONS);
       trace.prepareMs = Date.now() - prepareStarted;
       trace.statusAfterPrepare = recorderDiagnostic();
-      if (!screenFocusedRef.current) {
+      if (!micHeld.current || !screenFocusedRef.current) {
+        await recorder.stop();
         await switchAudioSession(false);
         return;
       }
       recorder.record();
       trace.statusAfterRecord = recorderDiagnostic();
-      if (!screenFocusedRef.current) {
-        await recorder.stop();
-        await switchAudioSession(false);
-        return;
-      }
       captureDiagnostic('started', trace, {
         total_start_ms: Date.now() - requestedAt,
         status_before: trace.statusBefore,
@@ -1330,28 +951,35 @@ function SpeakingCoachTestScreen() {
         status_after_prepare: trace.statusAfterPrepare,
         status_after_record: trace.statusAfterRecord,
       });
+      captureStage.current = 'recording';
       setPhase('recording');
     } catch (error) {
       captureDiagnostic('start_error', trace, {
         total_start_ms: Date.now() - requestedAt,
         error_message: error instanceof Error ? error.message.slice(0, 300) : 'unknown',
-        status_at_error: recorderDiagnostic(),
       });
+      await switchAudioSession(false).catch(() => {});
       Alert.alert('Could not record', error instanceof Error ? error.message : 'Please try again.');
+    } finally {
+      if (captureStage.current === 'starting') captureStage.current = 'idle';
+      setPreparing(false);
     }
   };
 
   const stopRecording = async () => {
+    micHeld.current = false;
+    if (captureStage.current !== 'recording') return;
+    captureStage.current = 'stopping';
     const trace = captureTraceRef.current ?? {
-      submissionId: clientSubmissionId ?? Crypto.randomUUID(),
+      submissionId: Crypto.randomUUID(),
       recordingOrdinal: recordingOrdinalRef.current,
       requestedAt: Date.now(),
       appStateAtStart: AppState.currentState,
     };
     const stopRequestedAt = Date.now();
     try {
-      const duration = recorderState.durationMillis;
       const statusBeforeStop = recorderDiagnostic();
+      const duration = statusBeforeStop.durationMillis;
       await recorder.stop();
       const stopMs = Date.now() - stopRequestedAt;
       const statusAfterStop = recorderDiagnostic();
@@ -1368,18 +996,22 @@ function SpeakingCoachTestScreen() {
         status_after_stop: statusAfterStop,
       });
       if (!uri) throw new Error('The recording did not produce an audio file.');
-      setRecordedUri(uri);
-      setRecordedDurationMillis(duration);
-      setClientSubmissionId(trace.submissionId);
-      setPhase('review');
+
+      if (screenFocusedRef.current) {
+        await submitRecording({ uri, file: SPEAKING_RECORDING_FILE, submissionId: trace.submissionId });
+      } else {
+        setPhase('prompt');
+      }
     } catch (error) {
       captureDiagnostic('stop_error', trace, {
         stop_elapsed_ms: Date.now() - stopRequestedAt,
         error_message: error instanceof Error ? error.message.slice(0, 300) : 'unknown',
-        status_at_error: recorderDiagnostic(),
       });
       Alert.alert('Could not finish recording', error instanceof Error ? error.message : 'Please try again.');
+      await switchAudioSession(false).catch(() => {});
       setPhase('prompt');
+    } finally {
+      captureStage.current = 'idle';
     }
   };
 
@@ -1392,12 +1024,11 @@ function SpeakingCoachTestScreen() {
       await sample.downloadAsync();
       if (!sample.localUri) throw new Error('The sample audio could not be downloaded.');
       await switchAudioSession(false);
-      setRecordedUri(sample.localUri);
-      setRecordedFile({ name: 'speaking-simulator-sample.mp3', mimeType: 'audio/mpeg' });
-      setRecordedDurationMillis(Math.round((promptPlayerStatus.duration || 0) * 1000));
-      setClientSubmissionId(Crypto.randomUUID());
-      setSubmitError(null);
-      setPhase('review');
+      if (screenFocusedRef.current) await submitRecording({
+        uri: sample.localUri,
+        file: { name: 'speaking-simulator-sample.mp3', mimeType: 'audio/mpeg' },
+        submissionId: Crypto.randomUUID(),
+      });
     } catch (error) {
       Alert.alert(
         'Could not load sample audio',
@@ -1406,25 +1037,25 @@ function SpeakingCoachTestScreen() {
     }
   };
 
-  const submitRecording = async () => {
-    if (!recordedUri || !session || !activeQuestion) return;
+  const submitRecording = async (answer: RecordedAnswer) => {
+    if (submitting.current || !session || !activeQuestion) return;
+    submitting.current = true;
+    setRecordedUri(answer.uri);
     setPhase('evaluating');
-    setSubmitError(null);
+    setFailedRecording(null);
     const evaluationStarted = Date.now();
-    const submissionId = clientSubmissionId ?? Crypto.randomUUID();
-    if (!clientSubmissionId) setClientSubmissionId(submissionId);
     try {
       // Configure the session before the network request so the transition has
       // settled by the time feedback playback starts. Feedback effects should
       // follow the device's silent switch rather than playing while muted.
       await switchAudioSession(false, false);
       const response = await evaluateSpeakingRecording({
-        uri: recordedUri,
-        fileName: recordedFile.name,
-        mimeType: recordedFile.mimeType,
+        uri: answer.uri,
+        fileName: answer.file.name,
+        mimeType: answer.file.mimeType,
         sessionId: session.id,
         questionId: activeQuestion.question.id,
-        clientSubmissionId: submissionId,
+        clientSubmissionId: answer.submissionId,
         instructionalAttemptNumber,
         previousAttemptId,
       });
@@ -1475,9 +1106,11 @@ function SpeakingCoachTestScreen() {
       void playEvaluationSound(nextEvaluation.status);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to evaluate this recording.';
-      setSubmitError(message);
-      setPhase('review');
-      Alert.alert('Evaluation unavailable', message);
+      setFailedRecording(answer);
+      setPhase('evaluation_error');
+      Alert.alert(tr('Evaluation unavailable', 'ตรวจคำตอบไม่ได้'), message);
+    } finally {
+      submitting.current = false;
     }
   };
 
@@ -1550,7 +1183,7 @@ function SpeakingCoachTestScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Start a new speaking coach test session"
-              disabled={phase === 'recording' || phase === 'evaluating'}
+              disabled={lessonSelectionDisabled}
               onPress={() => void retestInFreshSession()}
               style={({ pressed }) => [
                 styles.newSessionButton,
@@ -1622,21 +1255,27 @@ function SpeakingCoachTestScreen() {
     </>
   );
 
-  const renderGuidedHeader = () => (
-    <View style={styles.resourceHeader}>
-      <View style={styles.resourceHeaderSide} />
-      <View style={styles.resourceHeaderProgress}>
-        {!showWelcome ? (
-          completedPracticeSetId !== null
-            ? <CompletedSetProgress questionCount={lesson?.practice_sets.find(({ id }) => id === completedPracticeSetId)?.question_count ?? practiceSet.question_count} />
-            : <PracticeProgress {...activeQuestion} />
-        ) : null}
+  const renderGuidedHeader = () => {
+    const progress = !showWelcome && (
+      <PracticeProgress position={completedPracticeSetId !== null ? activeQuestion.practiceSet.question_count : activeQuestion.question.position} total={activeQuestion.practiceSet.question_count} />
+    );
+    return (
+      <View style={styles.guidedHeader}>
+        <View style={styles.headerRow}>
+          {lessonMode ? progress : (
+            <View style={styles.inlineRow}>
+              <MaterialIcons name="track-changes" size={20} />
+              <AppText language={screenLanguage} style={styles.headerTitle}>{tr('Speaking Practice', 'ฝึกพูด')}</AppText>
+            </View>
+          )}
+          <Pressable motionDisabled accessibilityRole="button" accessibilityLabel={tr('Close', 'ปิด')} onPress={() => router.back()} style={styles.closeButton}>
+            <MaterialIcons name="close" size={24} color={theme.colors.text} />
+          </Pressable>
+        </View>
+        {!lessonMode && progress}
       </View>
-      <Pressable motionDisabled accessibilityRole="button" accessibilityLabel={lessonMode ? tr('Back to lesson', 'กลับไปบทเรียน') : tr('Back to Speaking Practice', 'กลับไปฝึกพูด')} onPress={() => router.back()} style={styles.closeButton}>
-        <MaterialIcons name="close" size={25} color={theme.colors.text} />
-      </Pressable>
-    </View>
-  );
+    );
+  };
 
   if (showWelcome) {
     return (
@@ -1695,10 +1334,6 @@ function SpeakingCoachTestScreen() {
   }
 
   const { practiceSet, question } = activeQuestion;
-  const typeCopy = (th ? THAI_TYPE_COPY : TYPE_COPY)[practiceSet.practice_type];
-  const hasPromptAudio = Boolean(question.prompt_audio_url) && practiceSet.practice_type !== 'translation';
-  const pailinPlaybackLabel = practiceSet.practice_type === 'pronunciation' ? tr('Pailin’s version', 'เสียงของไพลิน') : tr('Replay question', 'ฟังคำถามซ้ำ');
-  const learnerPlaybackLabel = practiceSet.practice_type === 'translation' ? tr('Your translation', 'คำแปลของคุณ') : practiceSet.practice_type === 'open' ? tr('Your answer', 'คำตอบของคุณ') : tr('Your recording', 'เสียงบันทึกของคุณ');
   const isCompletedQuestion = session.completed_question_ids.includes(question.id);
   const unclearAudioCount = session.consecutive_unclear_audio_count;
   const unclearAudioLimitReached = evaluation?.status === 'unclear_audio'
@@ -1710,1203 +1345,118 @@ function SpeakingCoachTestScreen() {
     : unclearAudioNeedsGuidance
       ? tr('We’re still unable to hear your audio. Try moving somewhere quieter and make sure your microphone isn’t covered.', 'เรายังได้ยินเสียงไม่ชัด ลองไปที่เงียบกว่านี้และตรวจว่าไมโครโฟนไม่ได้ถูกบัง')
       : tr('I couldn’t confidently understand that. Please record it one more time.', 'ยังฟังไม่ชัดเจน กรุณาบันทึกเสียงอีกครั้ง');
-  const renderPromptCard = () => (
-    <Card style={styles.promptCard} padding="lg">
-      {practiceSet.practice_type === 'translation' ? (
-        <>
-          <AppText language="th" variant="title" style={styles.translationPrompt}>
-            {question.prompt_th}
-          </AppText>
-          <View style={styles.translationDirection}>
-            <AppText variant="caption">Thai</AppText>
-            <MaterialIcons name="arrow-forward" size={20} color={theme.colors.accent} />
-            <AppText variant="caption">English</AppText>
-          </View>
-        </>
-      ) : (
-        <UiStack gap="sm">
-          <View style={styles.promptEnglishRow}>
-            {hasPromptAudio ? (
-              <Pressable accessibilityRole="button" onPress={togglePromptAudio} style={styles.inlinePlayButton}>
-                <MaterialIcons name={promptPlayerStatus.playing ? 'pause' : 'play-arrow'} size={24} color={theme.colors.surface} />
-              </Pressable>
-            ) : null}
-            <AppText variant="title" style={styles.promptEnglish}>
-              {question.prompt_en}
-            </AppText>
-          </View>
-          {question.prompt_th ? (
-            <AppText language="th" variant="muted" style={styles.promptThai}>
-              {question.prompt_th}
-            </AppText>
-          ) : null}
-          {practiceSet.tip_en || practiceSet.tip_th ? (
-            <View style={styles.tipBox}>
-              <MaterialIcons name="lightbulb-outline" size={17} color={theme.colors.mutedText} />
-              <View style={styles.tipTextBlock}>
-                {practiceSet.tip_en ? <AppText variant="caption">{practiceSet.tip_en}</AppText> : null}
-                {practiceSet.tip_th ? <AppText language="th" variant="muted">{practiceSet.tip_th}</AppText> : null}
-              </View>
-            </View>
-          ) : null}
-          {question.examples.length > 0 ? (
-            <View style={styles.exampleBlock}>
-              <Pressable accessibilityRole="button" onPress={() => setShowExample((value) => !value)} style={styles.exampleToggle}>
-                <MaterialIcons name="visibility" size={17} color={theme.colors.mutedText} />
-                <AppText language={screenLanguage} variant="caption">{showExample ? tr('Hide example answer', 'ซ่อนตัวอย่างคำตอบ') : tr('Show example answer', 'ดูตัวอย่างคำตอบ')}</AppText>
-              </Pressable>
-              {showExample ? (
-                <DisclosureContent style={styles.exampleAnswer}>
-                  <AppText variant="body">{question.examples[0]?.en}</AppText>
-                  {question.examples[0]?.th ? <AppText language="th" variant="muted">{question.examples[0].th}</AppText> : null}
-                </DisclosureContent>
-              ) : null}
-            </View>
-          ) : null}
-        </UiStack>
-      )}
-    </Card>
-  );
-
-  const renderRecordingArea = () => {
-    if (isCompletedQuestion && phase === 'prompt') {
-      return (
-        <UiStack gap="md" style={styles.completedQuestion}>
-          <View style={styles.completedQuestionLabel}>
-            <MaterialIcons name="check-circle" size={28} color={theme.colors.success} />
-            <AppText language={screenLanguage} variant="body">{tr('Completed in this session', 'ทำเสร็จแล้วในรอบนี้')}</AppText>
-          </View>
-          <Button
-            title={tr('Retest in a fresh session', 'ทดสอบใหม่ในรอบใหม่')}
-            variant="outline"
-            onPress={() => void retestInFreshSession()}
-          />
-          <AppText variant="muted" style={styles.centerText}>
-            This resets test-session progress but preserves earlier attempt history.
-          </AppText>
-        </UiStack>
-      );
-    }
-
-    if (phase === 'recording') {
-      return (
-        <UiStack gap="md" style={styles.centeredBlock}>
-          <AppText variant="caption" style={styles.recordingStatus}>Recording… {formatDuration(recorderState.durationMillis)}</AppText>
-          <Pressable accessibilityRole="button" onPress={() => void stopRecording()} style={[styles.recordButton, styles.stopButton]}>
-            <MaterialIcons name="stop" size={42} color={theme.colors.surface} />
-          </Pressable>
-          <AppText language={screenLanguage} variant="muted">{tr('Tap to stop', 'แตะเพื่อหยุด')}</AppText>
-        </UiStack>
-      );
-    }
-
-    if (phase === 'review') {
-      return (
-        <UiStack gap="md" style={styles.reviewBlock}>
-          <AppText language={screenLanguage} variant="title" style={styles.stateTitle}>{tr('Review your recording', 'ตรวจสอบเสียงบันทึก')}</AppText>
-          <AppText language={screenLanguage} variant="muted" style={styles.centerText}>{formatDuration(recordedDurationMillis)} {tr('recorded', 'ที่บันทึก')}</AppText>
-          <PlaybackButton
-            label={learnerPlaybackLabel}
-            disabled={!recordedUri}
-            onPress={() => void toggleRecordingAudio()}
-            playing={recordingPlayerStatus.playing}
-          />
-          {submitError ? <AppText variant="muted" style={styles.submitError}>{submitError}</AppText> : null}
-          <Button language={screenLanguage} title={tr('Record again', 'บันทึกใหม่')} variant="outline" onPress={() => void startRecording()} />
-        </UiStack>
-      );
-    }
-
-    return (
-      <UiStack gap="sm" style={styles.centeredBlock}>
-        <AppText variant="muted">{typeCopy.recordLabel}</AppText>
-        <Pressable accessibilityRole="button" onPress={() => void startRecording()} style={styles.recordButton}>
-          <MaterialIcons name="mic" size={48} color={theme.colors.surface} />
-        </Pressable>
-        {__DEV__ && hasPromptAudio ? (
-          <Pressable accessibilityRole="button" onPress={() => void loadSampleRecording()}>
-            <AppText variant="muted" style={styles.sampleText}>Use sample audio (Simulator)</AppText>
-          </Pressable>
-        ) : null}
-      </UiStack>
-    );
-  };
-
-  const renderEvaluating = () => (
-    <View style={styles.fullState}>
-      <SpeakingCoachLoader />
-    </View>
-  );
-
-  const renderSubmissionFooter = () => {
-    const isVisible = phase === 'prompt' || phase === 'recording' || phase === 'review';
-    if (!isVisible) return null;
-
-    return (
-      <PracticeAnswerFooter
-        disabled={phase !== 'review' || !recordedUri}
-        language={screenLanguage}
-        labels={{
-          check: tr('SUBMIT ANSWER', 'ส่งคำตอบ'),
-          checking: tr('SUBMITTING…', 'กำลังส่ง…'),
-          continue: tr('CONTINUE', 'ไปต่อ'),
-          correct: tr('Correct!', 'ถูกต้อง!'),
-          incorrect: tr('Try again', 'ลองอีกครั้ง'),
-          clear: tr('TRY AGAIN', 'ลองอีกครั้ง'),
-          skip: skipPending ? tr('SKIPPING…', 'กำลังข้าม…') : tr('SKIP', 'ข้าม'),
-        }}
-        onPrimary={() => void submitRecording()}
-        onSkip={() => void skipCurrentQuestion()}
-        status="idle"
-        style={[styles.speakingAnswerFooter, { paddingBottom: Math.max(10, insets.bottom + 6) }]}
-      />
-    );
-  };
-
-  const renderCorrect = () => (
-    <View style={styles.fullState}>
-      <View style={styles.successIcon}>
-        <MaterialIcons name="check" size={54} color={theme.colors.text} />
-      </View>
-      <AppText language={screenLanguage} variant="title" style={styles.stateTitle}>{tr('You got it!', 'ทำได้แล้ว!')}</AppText>
-      <AppText language={screenLanguage} variant="body" style={styles.centerText}>{th ? evaluation?.feedback_th || evaluation?.feedback_en : evaluation?.feedback_en || 'Nice work—your answer passed the checker.'}</AppText>
-      {!th && evaluation?.feedback_th ? <AppText language="th" variant="muted" style={styles.centerText}>{evaluation.feedback_th}</AppText> : null}
-      <View style={styles.playbackList}>
-        <PlaybackButton
-          label={learnerPlaybackLabel}
-          disabled={!recordedUri}
-          onPress={() => void toggleRecordingAudio()}
-          playing={recordingPlayerStatus.playing}
-        />
-        {hasPromptAudio ? <PlaybackButton label={pailinPlaybackLabel} onPress={togglePromptAudio} playing={promptPlayerStatus.playing} /> : null}
-      </View>
-      <Button language={screenLanguage} title={tr('Next question', 'คำถามถัดไป')} onPress={goNext} style={styles.wideButton} />
-    </View>
-  );
-
-  const renderFeedback = () => {
-    if (!evaluation) return null;
-    const isRetry = evaluation.status === 'retry';
-    const isUnclear = evaluation.status === 'unclear_audio';
-    return (
-      <UiStack gap="lg" style={styles.feedbackState}>
-        <View style={styles.feedbackHeading}>
-          <AppText language={screenLanguage} variant="caption" style={styles.feedbackStatus}>{(th ? THAI_OUTCOME_LABELS : OUTCOME_LABELS)[evaluation.status]}</AppText>
-          <AppText variant="title" style={styles.stateTitle}>
-            {unclearAudioLimitReached
-              ? tr('Recording unavailable', 'ไม่สามารถใช้เสียงบันทึกได้')
-              : isUnclear
-                ? tr('Let’s record that again', 'มาบันทึกใหม่กัน')
-                : isRetry
-                  ? tr('Almost—try once more', 'เกือบแล้ว ลองอีกครั้ง')
-                  : tr('Here’s the correction', 'นี่คือคำแนะนำ')}
-          </AppText>
-          <AppText variant="body" style={styles.centerText}>
-            {isUnclear ? unclearAudioFeedback : th ? evaluation.feedback_th || evaluation.feedback_en : evaluation.feedback_en}
-          </AppText>
-          {!th && (!isUnclear || !unclearAudioNeedsGuidance) ? (
-            <AppText language="th" variant="muted" style={styles.centerText}>{evaluation.feedback_th}</AppText>
-          ) : null}
-        </View>
-
-        <Card padding="md" style={styles.feedbackCard}>
-          <UiStack gap="sm">
-            <AppText variant="caption" style={styles.detailLabel}>AI CHECKER DETAILS</AppText>
-            {practiceSet.practice_type === 'pronunciation' && (evaluation.pronunciation.assessment_tokens?.length ?? 0) > 0 ? (
-              <>
-                <AppText variant="muted">Target sentence assessment</AppText>
-                <TargetSentenceAssessment tokens={evaluation.pronunciation.assessment_tokens ?? []} />
-                <View style={styles.divider} />
-              </>
-            ) : practiceSet.practice_type === 'pronunciation' && evaluation.transcript ? (
-              <>
-                <AppText variant="muted">Transcript</AppText>
-                <AppText variant="body">{evaluation.transcript}</AppText>
-                <View style={styles.divider} />
-              </>
-            ) : null}
-            {evaluation.displayed_issues.length > 0 ? (
-              <View style={styles.issueList}>
-                {evaluation.displayed_issues.map((issue, index) => (
-                  <View key={`${issue.category}-${index}`} style={styles.issueRow}>
-                    <AppText variant="body" style={styles.issueBullet}>•</AppText>
-                    <View style={styles.issueText}>
-                      <AppText variant="body">{issue.description_en}</AppText>
-                      <AppText language="th" variant="muted">{issue.description_th}</AppText>
-                    </View>
-                  </View>
-                ))}
-              </View>
-            ) : null}
-            {evaluation.corrected_answer ? (
-              <>
-                <AppText variant="muted">
-                  {practiceSet.practice_type === 'open' ? 'A clearer version' : 'Corrected answer'}
-                </AppText>
-                <AppText variant="body">{evaluation.corrected_answer}</AppText>
-              </>
-            ) : null}
-          </UiStack>
-        </Card>
-
-        <View style={styles.playbackList}>
-          <PlaybackButton
-            label={learnerPlaybackLabel}
-            disabled={!recordedUri}
-            onPress={() => void toggleRecordingAudio()}
-            playing={recordingPlayerStatus.playing}
-          />
-          {hasPromptAudio ? <PlaybackButton label={pailinPlaybackLabel} onPress={togglePromptAudio} playing={promptPlayerStatus.playing} /> : null}
-        </View>
-
-        {unclearAudioLimitReached ? (
-          <UiStack gap="sm">
-            <Pressable accessibilityRole="button" disabled={skipPending} onPress={() => void skipCurrentQuestion()} style={styles.inlineSkipButton}>
-              <AppText variant="caption" style={styles.pronunciationSkipLabel}>{skipPending ? 'SKIPPING…' : 'SKIP'}</AppText>
-            </Pressable>
-            <Button language={screenLanguage} title={tr('Exit practice', 'ออกจากการฝึก')} variant="outline" onPress={() => router.back()} />
-          </UiStack>
-        ) : isRetry || isUnclear ? (
-          <UiStack gap="sm">
-            <Button
-              language={screenLanguage}
-              title={isUnclear && !unclearAudioNeedsGuidance ? tr('Record again', 'บันทึกใหม่') : tr('Try again', 'ลองอีกครั้ง')}
-              onPress={() => void startRecording()}
-            />
-            {isUnclear && unclearAudioNeedsGuidance ? (
-              <Pressable accessibilityRole="button" disabled={skipPending} onPress={() => void skipCurrentQuestion()} style={styles.inlineSkipButton}>
-                <AppText variant="caption" style={styles.pronunciationSkipLabel}>{skipPending ? 'SKIPPING…' : 'SKIP'}</AppText>
-              </Pressable>
-            ) : null}
-          </UiStack>
-        ) : (
-          <Button language={screenLanguage} title={tr('Next question', 'คำถามถัดไป')} onPress={goNext} />
-        )}
-      </UiStack>
-    );
-  };
-
-  const renderPronunciationExperience = () => {
-    const retryReady = phase === 'feedback' && (
-      evaluation?.status === 'retry'
-      || (evaluation?.status === 'unclear_audio' && !unclearAudioLimitReached)
-    );
-    const retryInProgress = instructionalAttemptNumber === 2
-      && previousAttemptId !== null
-      && evaluation?.status === 'retry'
-      && (phase === 'recording' || phase === 'review');
-    const correctResult = phase === 'correct';
-    const isUnclear = evaluation?.status === 'unclear_audio';
-    const finalResult = phase === 'feedback' && !retryReady && !unclearAudioLimitReached;
-    const showEvaluation = Boolean(evaluation) && (correctResult || finalResult || retryReady || retryInProgress || unclearAudioLimitReached);
-    const showLearnerPlayback = showEvaluation && Boolean(recordedUri);
-    const coachTone = correctResult
-      ? 'success'
-      : isUnclear
-        ? 'unclear'
-        : showEvaluation
-          ? 'error'
-          : 'instruction';
-    const feedbackBulletDescriptions = evaluation
-      ? evaluation.status === 'unclear_audio'
-        ? [unclearAudioFeedback].filter((description): description is string => Boolean(description))
-        : evaluation.displayed_issues.length > 0
-          ? evaluation.displayed_issues.map((issue) => th ? issue.description_th || issue.description_en : issue.description_en)
-          : [th ? evaluation.feedback_th || evaluation.feedback_en : evaluation.feedback_en]
-      : [];
-    const showResultFooter = Boolean(evaluation) && (phase === 'correct' || phase === 'feedback');
-    const renderAttemptPanel = () => {
-      if (phase === 'recording') {
-        return (
-          <View style={[
-            styles.pronunciationActionCard,
-            styles.pronunciationNeoActionCard,
-            styles.speakingPromptActionCard,
-            styles.pronunciationRecordingActionCard,
-          ]}>
-            <AppText language={screenLanguage} variant="caption" style={[styles.pronunciationActionTitle, styles.microphoneActionTitle]}>{tr('Recording…', 'กำลังบันทึก…')}</AppText>
-            <AppText language={screenLanguage} variant="caption" style={styles.pronunciationActionHint}>{tr('Tap to stop', 'แตะเพื่อหยุด')}</AppText>
-            <PulsingRecordingControl onPress={() => void stopRecording()} />
-            <View style={styles.pronunciationTimerRow}>
-              <View style={styles.pronunciationTimerDot} />
-              <AppText variant="caption" style={styles.pronunciationTimerText}>
-                {formatDuration(recorderState.durationMillis)}
-              </AppText>
-            </View>
-          </View>
-        );
-      }
-
-      if (phase === 'review') {
-        return (
-          <View style={[styles.pronunciationActionCard, styles.pronunciationNeoActionCard, styles.speakingPromptActionCard]}>
-            <AppText language={screenLanguage} variant="caption" style={[styles.pronunciationActionTitle, styles.microphoneActionTitle]}>{tr('Review your recording', 'ตรวจสอบเสียงบันทึก')}</AppText>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Play your recording"
-              disabled={!recordedUri}
-              onPress={() => void toggleRecordingAudio()}
-              style={[
-                styles.pronunciationReviewPlayback,
-                styles.pronunciationReviewPlaybackDeepBlue,
-                !recordedUri ? styles.playbackButtonDisabled : null,
-              ]}
-            >
-              <View style={styles.pronunciationReviewPlayButton}>
-                <MaterialIcons
-                  name={recordingPlayerStatus.playing ? 'pause' : 'play-arrow'}
-                  size={17}
-                  color={theme.colors.surface}
-                />
-              </View>
-              <AppText language={screenLanguage} variant="caption" style={styles.pronunciationReviewLabel}>{tr('Your recording', 'เสียงบันทึกของคุณ')}</AppText>
-              <AppText variant="caption" style={styles.pronunciationReviewDuration}>
-                {formatDuration(recordedDurationMillis)}
-              </AppText>
-            </Pressable>
-            {submitError ? <AppText variant="caption" style={styles.pronunciationSubmitError}>{submitError}</AppText> : null}
-            <Pressable accessibilityRole="button" onPress={() => void startRecording()} style={styles.pronunciationRedoButton}>
-              <Image source={audioRedoImage} contentFit="contain" style={styles.pronunciationRedoIcon} />
-              <AppText language={screenLanguage} variant="caption" style={styles.pronunciationRedoLabel}>{tr('Record again', 'บันทึกใหม่')}</AppText>
-            </Pressable>
-          </View>
-        );
-      }
-
-      if (phase === 'prompt') {
-        const isRetryAttempt = instructionalAttemptNumber === 2;
-        return (
-          <View style={[styles.pronunciationActionCard, styles.pronunciationNeoActionCard, styles.speakingPromptActionCard]}>
-            <AppText language={screenLanguage} variant="caption" style={[styles.pronunciationActionTitle, styles.microphoneActionTitle, styles.speakingPromptActionTitle]}>
-              {isRetryAttempt ? tr('Try again!', 'ลองอีกครั้ง!') : tr('Your turn!', 'ตาคุณแล้ว!')}
-            </AppText>
-            <AppText language={screenLanguage} variant="caption" style={styles.pronunciationActionHint}>{tr('Tap to speak', 'แตะเพื่อพูด')}</AppText>
-            <RecordingButtonEmphasis>
-              <Pressable accessibilityRole="button" accessibilityLabel="Start recording" onPress={() => void startRecording()} style={[styles.pronunciationMicButton, styles.pronunciationMicButtonEmphasized]}>
-                <Image source={microphoneWhiteImage} contentFit="contain" style={styles.pronunciationMicIcon} />
-              </Pressable>
-            </RecordingButtonEmphasis>
-            <AppText language={screenLanguage} variant="caption" style={styles.pronunciationAttemptLabel}>
-              {tr(`Try ${instructionalAttemptNumber} of 2`, `ครั้งที่ ${instructionalAttemptNumber} จาก 2`)}
-            </AppText>
-          </View>
-        );
-      }
-
-      return null;
-    };
-
-    return (
-      <View style={styles.speakingExperience}>
-      <ScrollView
-        style={styles.pronunciationScroll}
-        contentContainerStyle={[
-          styles.pronunciationScrollContent,
-          showResultFooter
-            ? styles.pronunciationScrollContentWithFooter
-            : { paddingBottom: Math.max(theme.spacing.lg, insets.bottom + theme.spacing.md) },
-        ]}
-        showsVerticalScrollIndicator={false}
-      >
-        <AppText language={screenLanguage} variant="caption" style={styles.pronunciationEyebrow}>{tr('PRONUNCIATION PRACTICE', 'ฝึกการออกเสียง')}</AppText>
-
-        <PailinCoachBubble tone={coachTone} instruction={tr('Listen, then repeat!', 'ฟังแล้วพูดตาม!')} language={screenLanguage} plain overlapCard />
-
-        <View style={styles.pronunciationSentenceCard}>
-          <AppText variant="title" style={styles.pronunciationSentenceEnglish}>{question.prompt_en}</AppText>
-          {question.prompt_th ? (
-            <AppText language="th" variant="caption" style={styles.pronunciationSentenceThai}>{question.prompt_th}</AppText>
-          ) : null}
-          <View style={[
-            styles.pronunciationPlaybackRow,
-            !question.prompt_th ? styles.pronunciationPlaybackRowWithoutTranslation : null,
-            showEvaluation ? styles.pronunciationPlaybackRowResult : null,
-          ]}>
-            <PronunciationPlaybackButton
-              label="Pailin"
-              playing={promptPlayerStatus.playing}
-              onPress={togglePromptAudio}
-            />
-            {showLearnerPlayback ? (
-              <PronunciationPlaybackButton
-                label="You"
-                playing={recordingPlayerStatus.playing}
-                tone={correctResult ? 'blue' : 'red'}
-                disabled={!recordedUri}
-                onPress={() => void toggleRecordingAudio()}
-              />
-            ) : null}
-          </View>
-        </View>
-
-        {renderAttemptPanel()}
-      </ScrollView>
-
-      {showResultFooter ? (
-        <FeedbackEntrance style={styles.conversationResultFooterEntrance}>
-          <View
-            style={[
-              styles.conversationResultFooter,
-              correctResult
-                ? styles.conversationResultFooterSuccess
-                : isUnclear
-                  ? styles.conversationResultFooterUnclear
-                  : styles.conversationResultFooterError,
-              { paddingBottom: Math.max(10, insets.bottom + 6) },
-            ]}
-          >
-            <View style={styles.conversationFeedbackDetail}>
-              <Image
-                source={correctResult ? starsGreenImage : isUnclear ? starsYellowImage : starsRedImage}
-                contentFit="contain"
-                style={styles.conversationFeedbackStars}
-              />
-              <View style={styles.conversationFeedbackCopy}>
-                {feedbackBulletDescriptions.map((description, index) => (
-                  <AppText key={`${index}-${description}`} variant="caption" style={styles.conversationFeedbackText}>
-                    {description}
-                  </AppText>
-                ))}
-              </View>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                if (unclearAudioLimitReached) {
-                  router.back();
-                } else if (retryReady) {
-                  void startRecording();
-                } else {
-                  goNext();
-                }
-              }}
-              style={({ pressed }) => [
-                styles.conversationResultButton,
-                correctResult
-                  ? styles.conversationResultButtonSuccess
-                  : isUnclear
-                    ? styles.conversationResultButtonUnclear
-                    : styles.conversationResultButtonError,
-                pressed ? styles.conversationResultButtonPressed : null,
-              ]}
-            >
-              <AppText variant="caption" style={styles.conversationResultButtonLabel}>
-                {unclearAudioLimitReached
-                  ? tr('EXIT PRACTICE', 'ออกจากการฝึก')
-                  : isUnclear
-                    ? tr('RECORD AGAIN', 'บันทึกใหม่')
-                    : retryReady
-                      ? tr('TRY AGAIN', 'ลองอีกครั้ง')
-                      : tr('CONTINUE', 'ไปต่อ')}
-              </AppText>
-            </Pressable>
-            {!correctResult && !finalResult && !unclearAudioLimitReached ? (
-              <Pressable
-                accessibilityRole="button"
-                disabled={skipPending}
-                onPress={() => void skipCurrentQuestion()}
-                style={styles.conversationResultSkipButton}
-              >
-                <AppText variant="caption" style={styles.conversationResultSkipLabel}>
-                  {skipPending ? tr('SKIPPING…', 'กำลังข้าม…') : tr('SKIP', 'ข้าม')}
-                </AppText>
-              </Pressable>
-            ) : null}
-          </View>
-        </FeedbackEntrance>
-      ) : null}
-      {renderSubmissionFooter()}
-      </View>
-    );
-  };
-
-  const renderConversationExperience = () => {
-    const retryReady = phase === 'feedback' && (
-      evaluation?.status === 'retry'
-      || (evaluation?.status === 'unclear_audio' && !unclearAudioLimitReached)
-    );
-    const retryInProgress = instructionalAttemptNumber === 2
-      && previousAttemptId !== null
-      && evaluation?.status === 'retry'
-      && (phase === 'recording' || phase === 'review');
-    const correctResult = phase === 'correct';
-    const isUnclear = evaluation?.status === 'unclear_audio';
-    const finalResult = phase === 'feedback' && !retryReady && !unclearAudioLimitReached;
-    const showEvaluation = Boolean(evaluation) && (
-      correctResult || finalResult || retryReady || retryInProgress || unclearAudioLimitReached
-    );
-    const coachTone = correctResult
-      ? 'success'
-      : isUnclear
-        ? 'unclear'
-        : showEvaluation
-          ? 'error'
-          : 'instruction';
-    const feedbackDescriptions = evaluation
-      ? isUnclear
-        ? [unclearAudioFeedback].filter((description): description is string => Boolean(description))
-        : evaluation.displayed_issues.length > 0
-          ? evaluation.displayed_issues.map((issue) => th ? issue.description_th || issue.description_en : issue.description_en)
-          : [th ? evaluation.feedback_th || evaluation.feedback_en : evaluation.feedback_en]
-      : [];
-    const learnerTranscript = evaluation?.transcript?.trim() || null;
-    const showResultFooter = Boolean(evaluation) && (phase === 'correct' || phase === 'feedback');
+  const renderExercise = () => {
+    const open = practiceSet.practice_type === 'open';
+    const translation = practiceSet.practice_type === 'translation';
+    const result = phase === 'correct' || phase === 'feedback' ? evaluation : null;
+    const unclear = result?.status === 'unclear_audio';
+    const correct = result?.status === 'pass';
+    const graded = Boolean(result && !unclear);
+    const recording = phase === 'recording';
+    const busy = recording || preparing || skipPending;
+    const completed = isCompletedQuestion && phase === 'prompt';
+    const canRecord = !completed && !graded && !unclearAudioLimitReached;
+    const retry = result?.status === 'retry';
     const example = question.examples[0];
+    const tip = th ? practiceSet.tip_th || practiceSet.tip_en : practiceSet.tip_en || practiceSet.tip_th;
+    const issue = result?.displayed_issues[0];
+    const title = unclear ? tr('Didn’t catch that!', 'ฟังไม่ชัดเลย!')
+      : correct ? tr('Correct!', 'ถูกต้อง!')
+      : graded ? tr('Not quite!', 'เกือบแล้ว!')
+      : open ? tr('Answer the question!', 'ตอบคำถาม!')
+      : translation ? tr('Let’s translate!', 'มาแปลกัน!')
+      : tr('Listen, then repeat!', 'ฟังแล้วพูดตาม!');
+    const detail = unclear ? (unclearAudioNeedsGuidance || unclearAudioLimitReached ? unclearAudioFeedback : tr('Could you say it one more time?', 'ช่วยพูดอีกครั้งได้ไหม'))
+      : correct ? (open || translation ? tr('Great answer!', 'ตอบได้ดีมาก!') : tr('Great pronunciation!', 'ออกเสียงได้ดีมาก!'))
+      : result ? (th ? issue?.description_th || result.feedback_th : issue?.description_en) || result.feedback_en
+      : open ? tip || tr('Answer in English.', 'ตอบเป็นภาษาอังกฤษ')
+      : translation ? tr('Tell me how you’d say this in English.', 'พูดประโยคนี้เป็นภาษาอังกฤษ')
+      : tr('Try to match my pronunciation.', 'ลองออกเสียงตามไพลิน');
+    const accent = unclear ? '#FFCF36' : correct ? '#B9E671' : graded ? '#FD6969' : practiceColors.checkButton;
+    const micLabel = recording ? tr('Release to finish', 'ปล่อยเพื่อจบการบันทึก') : tr('Hold to speak', 'กดค้างเพื่อพูด');
 
-    const renderExample = () => {
-      if (!example?.en) return null;
-      if (!showExample) {
-        return (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setShowExample(true)}
-            style={styles.conversationExampleButton}
-          >
-            <MaterialIcons name="visibility" size={14} color="#9D9D9D" />
-            <AppText variant="caption" style={styles.conversationExampleButtonLabel}>
-              {tr('Example Answer', 'ตัวอย่างคำตอบ')}
-            </AppText>
-          </Pressable>
-        );
-      }
-      return (
-        <DisclosureContent style={styles.conversationExampleAnswer}>
-          <AppText variant="caption" style={styles.conversationExampleEnglish}>{example.en}</AppText>
-          {example.th ? (
-            <AppText language="th" variant="caption" style={styles.conversationExampleThai}>
-              {example.th}
-            </AppText>
-          ) : null}
-          <Pressable accessibilityRole="button" onPress={() => setShowExample(false)}>
-            <AppText language={screenLanguage} variant="caption" style={styles.conversationExampleHide}>{tr('HIDE', 'ซ่อน')}</AppText>
-          </Pressable>
-        </DisclosureContent>
-      );
-    };
-
-    const renderAttemptPanel = () => {
-      if (isCompletedQuestion && phase === 'prompt') {
-        return (
-          <View style={[styles.pronunciationActionCard, styles.conversationActionCard]}>
-            <View style={styles.completedQuestionLabel}>
-              <MaterialIcons name="check-circle" size={25} color={theme.colors.success} />
-              <AppText language={screenLanguage} variant="caption" style={styles.conversationActionTitle}>{tr('Completed in this session', 'ทำเสร็จแล้วในรอบนี้')}</AppText>
-            </View>
-            <Button
-              language={screenLanguage}
-              title={tr('Retest in a fresh session', 'ทดสอบใหม่ในรอบใหม่')}
-              variant="outline"
-              onPress={() => void retestInFreshSession()}
-              style={styles.conversationRetestButton}
-            />
-          </View>
-        );
-      }
-
-      if (phase === 'recording') {
-        return (
-          <View style={[
-            styles.pronunciationActionCard,
-            styles.speakingPromptActionCard,
-            styles.conversationActionCard,
-            styles.pronunciationRecordingActionCard,
-          ]}>
-            <AppText language={screenLanguage} variant="caption" style={[styles.conversationActionTitle, styles.microphoneActionTitle]}>{tr('Recording…', 'กำลังบันทึก…')}</AppText>
-            <AppText language={screenLanguage} variant="caption" style={styles.pronunciationActionHint}>{tr('Tap to stop', 'แตะเพื่อหยุด')}</AppText>
-            <PulsingRecordingControl onPress={() => void stopRecording()} />
-            <View style={styles.pronunciationTimerRow}>
-              <View style={styles.pronunciationTimerDot} />
-              <AppText variant="caption" style={styles.pronunciationTimerText}>
-                {formatDuration(recorderState.durationMillis)}
-              </AppText>
-            </View>
-          </View>
-        );
-      }
-
-      if (phase === 'review') {
-        return (
-          <View style={[
-            styles.pronunciationActionCard,
-            styles.speakingPromptActionCard,
-            styles.conversationActionCard,
-          ]}>
-            <AppText language={screenLanguage} variant="caption" style={[styles.pronunciationActionTitle, styles.microphoneActionTitle]}>{tr('Review your recording', 'ตรวจสอบเสียงบันทึก')}</AppText>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Play your answer"
-              disabled={!recordedUri}
-              onPress={() => void toggleRecordingAudio()}
-              style={[
-                styles.pronunciationReviewPlayback,
-                !recordedUri ? styles.playbackButtonDisabled : null,
-              ]}
-            >
-              <Image
-                source={recordingPlayerStatus.playing ? pauseBlueImage : playBlueImage}
-                contentFit="contain"
-                style={styles.pronunciationReviewPlayIcon}
-              />
-              <AppText language={screenLanguage} variant="caption" style={styles.pronunciationReviewLabel}>{tr('Your answer', 'คำตอบของคุณ')}</AppText>
-              <AppText variant="caption" style={styles.pronunciationReviewDuration}>
-                {formatDuration(recordedDurationMillis)}
-              </AppText>
-            </Pressable>
-            {submitError ? (
-              <AppText variant="caption" style={styles.pronunciationSubmitError}>{submitError}</AppText>
-            ) : null}
-            <Pressable accessibilityRole="button" onPress={() => void startRecording()} style={styles.pronunciationRedoButton}>
-              <Image source={audioRedoImage} contentFit="contain" style={styles.pronunciationRedoIcon} />
-              <AppText language={screenLanguage} variant="caption" style={styles.pronunciationRedoLabel}>{tr('Record again', 'บันทึกใหม่')}</AppText>
-            </Pressable>
-          </View>
-        );
-      }
-
-      if (phase === 'prompt') {
-        const isRetryAttempt = instructionalAttemptNumber === 2;
-        return (
-          <View style={[
-            styles.pronunciationActionCard,
-            styles.speakingPromptActionCard,
-            styles.conversationActionCard,
-            styles.conversationAlignedActionCard,
-          ]}>
-            <AppText language={screenLanguage} variant="caption" style={[styles.conversationActionTitle, styles.microphoneActionTitle, styles.speakingPromptActionTitle]}>
-              {isRetryAttempt ? tr('Try again!', 'ลองอีกครั้ง!') : tr('Respond to the question', 'ตอบคำถาม')}
-            </AppText>
-            <AppText language={screenLanguage} variant="caption" style={styles.pronunciationActionHint}>{tr('Tap to speak', 'แตะเพื่อพูด')}</AppText>
-            <RecordingButtonEmphasis>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Start recording"
-                onPress={() => void startRecording()}
-                style={[styles.pronunciationMicButton, styles.pronunciationMicButtonEmphasized]}
-              >
-                <Image source={microphoneWhiteImage} contentFit="contain" style={styles.pronunciationMicIcon} />
-              </Pressable>
-            </RecordingButtonEmphasis>
-            <AppText language={screenLanguage} variant="caption" style={styles.pronunciationAttemptLabel}>
-              {tr(`Try ${instructionalAttemptNumber} of 2`, `ครั้งที่ ${instructionalAttemptNumber} จาก 2`)}
-            </AppText>
-            {renderExample()}
-          </View>
-        );
-      }
-
-      return null;
-    };
-
-    return (
-      <View style={styles.speakingExperience}>
-      <ScrollView
-        style={styles.pronunciationScroll}
-        contentContainerStyle={[
-          styles.pronunciationScrollContent,
-          showResultFooter
-            ? styles.conversationScrollContentWithFooter
-            : { paddingBottom: Math.max(theme.spacing.lg, insets.bottom + theme.spacing.md) },
-        ]}
-        showsVerticalScrollIndicator={false}
-      >
-        <AppText language={screenLanguage} variant="caption" style={styles.pronunciationEyebrow}>{tr('CONVERSATION PRACTICE', 'ฝึกบทสนทนา')}</AppText>
-
-        <PailinCoachBubble tone={coachTone} instruction={tr('Let’s chat!', 'มาคุยกัน!')} language={screenLanguage} plain overlapCard shiftRight />
-
-        <View style={styles.conversationPromptCard}>
-          <View style={styles.conversationPromptEnglishRow}>
-            {hasPromptAudio ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Play Pailin's question"
-                onPress={togglePromptAudio}
-                style={styles.conversationPromptAudioButton}
-              >
-                <Image
-                  source={promptPlayerStatus.playing ? pauseBlueImage : speakerBlueImage}
-                  contentFit="contain"
-                  style={styles.conversationPromptAudioIcon}
-                />
-              </Pressable>
-            ) : null}
-            <AppText variant="title" style={styles.conversationPromptEnglish}>{question.prompt_en}</AppText>
-            {hasPromptAudio ? <View style={styles.conversationPromptAudioSpacer} /> : null}
-          </View>
-          {question.prompt_th ? (
-            <AppText language="th" variant="caption" style={styles.conversationPromptThai}>
-              {question.prompt_th}
-            </AppText>
-          ) : null}
-          {practiceSet.tip_en || practiceSet.tip_th ? (
-            <View style={styles.conversationTipBox}>
-              <AppText language={screenLanguage} variant="caption" style={styles.conversationTipText}>
-                {th ? practiceSet.tip_th || practiceSet.tip_en : practiceSet.tip_en || practiceSet.tip_th}
-              </AppText>
-            </View>
-          ) : null}
-        </View>
-
-        {showEvaluation && evaluation ? (
-          <View style={[
-            styles.conversationLearnerAnswerCard,
-            correctResult
-              ? styles.conversationLearnerAnswerSuccess
-              : isUnclear
-                ? styles.pronunciationFeedbackUnclear
-                : styles.conversationLearnerAnswerError,
-          ]}>
-            <View style={styles.conversationLearnerAnswerRow}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Play your answer"
-                disabled={!recordedUri}
-                onPress={() => void toggleRecordingAudio()}
-                style={!recordedUri ? styles.playbackButtonDisabled : null}
-              >
-                <Image
-                  source={recordingPlayerStatus.playing
-                    ? (correctResult ? pauseGreenImage : pauseRedImage)
-                    : (correctResult ? playGreenImage : playRedImage)}
-                  contentFit="contain"
-                  style={styles.conversationLearnerPlayIcon}
-                />
-              </Pressable>
-              <View style={styles.conversationLearnerAnswerCopy}>
-                <AppText language={screenLanguage} variant="caption" style={styles.conversationLearnerAnswerTitle}>{tr('Your answer:', 'คำตอบของคุณ:')}</AppText>
-                <AppText
-                  variant="caption"
-                  style={[
-                    styles.conversationLearnerTranscript,
-                    !learnerTranscript ? styles.conversationLearnerTranscriptUnavailable : null,
-                  ]}
-                >
-                  {learnerTranscript
-                    || (isUnclear
-                      ? 'We couldn’t confidently transcribe this recording.'
-                      : 'Transcript unavailable.')}
-                </AppText>
-              </View>
-            </View>
-          </View>
-        ) : null}
-
-        {renderAttemptPanel()}
-      </ScrollView>
-
-      {showResultFooter ? (
-        <FeedbackEntrance style={styles.conversationResultFooterEntrance}>
-          <View
-            style={[
-              styles.conversationResultFooter,
-              correctResult
-                ? styles.conversationResultFooterSuccess
-                : isUnclear
-                  ? styles.conversationResultFooterUnclear
-                  : styles.conversationResultFooterError,
-              { paddingBottom: Math.max(10, insets.bottom + 6) },
-            ]}
-          >
-            <View style={styles.conversationFeedbackDetail}>
-              <Image
-                source={correctResult ? starsGreenImage : isUnclear ? starsYellowImage : starsRedImage}
-                contentFit="contain"
-                style={styles.conversationFeedbackStars}
-              />
-              <View style={styles.conversationFeedbackCopy}>
-                {feedbackDescriptions.map((description, index) => (
-                  <AppText key={`${index}-${description}`} variant="caption" style={styles.conversationFeedbackText}>
-                    {description}
-                  </AppText>
-                ))}
-              </View>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                if (unclearAudioLimitReached) {
-                  router.back();
-                } else if (retryReady) {
-                  void startRecording();
-                } else {
-                  goNext();
-                }
-              }}
-              style={({ pressed }) => [
-                styles.conversationResultButton,
-                correctResult
-                  ? styles.conversationResultButtonSuccess
-                  : isUnclear
-                    ? styles.conversationResultButtonUnclear
-                    : styles.conversationResultButtonError,
-                pressed ? styles.conversationResultButtonPressed : null,
-              ]}
-            >
-              <AppText variant="caption" style={styles.conversationResultButtonLabel}>
-                {unclearAudioLimitReached
-                  ? tr('EXIT PRACTICE', 'ออกจากการฝึก')
-                  : retryReady
-                    ? tr('TRY AGAIN', 'ลองอีกครั้ง')
-                    : tr('CONTINUE', 'ไปต่อ')}
-              </AppText>
-            </Pressable>
-            {!correctResult && !finalResult && !unclearAudioLimitReached ? (
-              <Pressable
-                accessibilityRole="button"
-                disabled={skipPending}
-                onPress={() => void skipCurrentQuestion()}
-                style={styles.conversationResultSkipButton}
-              >
-                <AppText variant="caption" style={styles.conversationResultSkipLabel}>
-                  {skipPending ? tr('SKIPPING…', 'กำลังข้าม…') : tr('SKIP', 'ข้าม')}
-                </AppText>
-              </Pressable>
-            ) : null}
-          </View>
-        </FeedbackEntrance>
-      ) : null}
-      {renderSubmissionFooter()}
-      </View>
-    );
-  };
-
-  const renderTranslationExperience = () => {
-    const retryReady = phase === 'feedback' && (
-      evaluation?.status === 'retry'
-      || (evaluation?.status === 'unclear_audio' && !unclearAudioLimitReached)
-    );
-    const retryInProgress = instructionalAttemptNumber === 2
-      && previousAttemptId !== null
-      && evaluation?.status === 'retry'
-      && (phase === 'recording' || phase === 'review');
-    const correctResult = phase === 'correct';
-    const isUnclear = evaluation?.status === 'unclear_audio';
-    const finalResult = phase === 'feedback' && !retryReady && !unclearAudioLimitReached;
-    const showEvaluation = Boolean(evaluation) && (correctResult || finalResult || retryReady || retryInProgress || unclearAudioLimitReached);
-    const coachTone = correctResult
-      ? 'success'
-      : isUnclear
-        ? 'unclear'
-        : showEvaluation
-          ? 'error'
-          : 'instruction';
-    const feedbackBulletDescriptions = evaluation
-      ? evaluation.status === 'unclear_audio'
-        ? [unclearAudioFeedback].filter((description): description is string => Boolean(description))
-        : evaluation.displayed_issues.length > 0
-          ? evaluation.displayed_issues.map((issue) => th ? issue.description_th || issue.description_en : issue.description_en)
-          : [th ? evaluation.feedback_th || evaluation.feedback_en : evaluation.feedback_en]
-      : [];
-    const learnerTranscript = evaluation?.transcript?.trim() || null;
-    const hasReferenceAudio = Boolean(question.prompt_audio_url);
-    const showResultFooter = Boolean(evaluation) && (phase === 'correct' || phase === 'feedback');
-    const example = question.examples[0];
-
-    const renderHearPailin = () => (
+    const playback = (learner: boolean, label?: string) => (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Hear Pailin say the answer"
-        disabled={!hasReferenceAudio}
-        hitSlop={8}
-        onPress={() => void togglePromptAudio()}
-        style={({ pressed }) => [
-          styles.translationHearPailinButton,
-          !hasReferenceAudio ? styles.translationHearPailinButtonDisabled : null,
-          pressed && hasReferenceAudio ? styles.translationHearPailinButtonPressed : null,
-        ]}
+        accessibilityLabel={label || tr('Listen to Pailin', 'ฟังเสียงไพลิน')}
+        disabled={busy}
+        onPress={learner ? toggleRecordingAudio : togglePromptAudio}
+        style={label ? styles.audioPill : styles.audioCircle}
       >
-        <Image
-          source={hasReferenceAudio ? speakerBlueImage : speakerGreyImage}
-          contentFit="contain"
-          style={styles.translationHearPailinIcon}
-        />
-        <AppText variant="caption" style={styles.translationHearPailinLabel}>HEAR PAILIN</AppText>
+        <MaterialIcons name={(learner ? recordingPlayerStatus : promptPlayerStatus).playing ? 'pause' : 'volume-up'} size={label ? 20 : 25} color={label ? practiceColors.text : practiceColors.checkButton} />
+        {label && <AppText language={screenLanguage} style={styles.controlLabel}>{label}</AppText>}
       </Pressable>
     );
 
-    const renderExample = () => {
-      if (!example?.en) return null;
-      if (!showExample) {
-        return (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setShowExample(true)}
-            style={styles.conversationExampleButton}
-          >
-            <MaterialIcons name="visibility" size={14} color="#9D9D9D" />
-            <AppText variant="caption" style={styles.conversationExampleButtonLabel}>
-              {tr('Example Answer', 'ตัวอย่างคำตอบ')}
-            </AppText>
-          </Pressable>
-        );
-      }
-      return (
-        <DisclosureContent style={styles.conversationExampleAnswer}>
-          <AppText variant="caption" style={styles.conversationExampleEnglish}>{example.en}</AppText>
-          {example.th ? (
-            <AppText language="th" variant="caption" style={styles.conversationExampleThai}>
-              {example.th}
-            </AppText>
-          ) : null}
-          <Pressable accessibilityRole="button" onPress={() => setShowExample(false)}>
-            <AppText language={screenLanguage} variant="caption" style={styles.conversationExampleHide}>{tr('HIDE', 'ซ่อน')}</AppText>
-          </Pressable>
-        </DisclosureContent>
-      );
-    };
-
-    const renderAttemptPanel = () => {
-      if (phase === 'recording') {
-        return (
-          <View style={[styles.pronunciationActionCard, styles.speakingPromptActionCard, styles.conversationActionCard, styles.pronunciationRecordingActionCard]}>
-            <AppText language={screenLanguage} variant="caption" style={[styles.pronunciationActionTitle, styles.microphoneActionTitle]}>{tr('Recording…', 'กำลังบันทึก…')}</AppText>
-            <AppText language={screenLanguage} variant="caption" style={styles.pronunciationActionHint}>{tr('Tap to stop', 'แตะเพื่อหยุด')}</AppText>
-            <PulsingRecordingControl onPress={() => void stopRecording()} />
-            <View style={styles.pronunciationTimerRow}>
-              <View style={styles.pronunciationTimerDot} />
-              <AppText variant="caption" style={styles.pronunciationTimerText}>
-                {formatDuration(recorderState.durationMillis)}
-              </AppText>
-            </View>
-          </View>
-        );
-      }
-
-      if (phase === 'review') {
-        return (
-          <View style={[styles.pronunciationActionCard, styles.speakingPromptActionCard, styles.conversationActionCard]}>
-            <AppText language={screenLanguage} variant="caption" style={[styles.pronunciationActionTitle, styles.microphoneActionTitle]}>{tr('Review your recording', 'ตรวจสอบเสียงบันทึก')}</AppText>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Play your recording"
-              disabled={!recordedUri}
-              onPress={() => void toggleRecordingAudio()}
-              style={[
-                styles.pronunciationReviewPlayback,
-                !recordedUri ? styles.playbackButtonDisabled : null,
-              ]}
-            >
-              <Image
-                source={recordingPlayerStatus.playing ? pauseBlueImage : playBlueImage}
-                contentFit="contain"
-                style={styles.pronunciationReviewPlayIcon}
-              />
-              <AppText language={screenLanguage} variant="caption" style={styles.pronunciationReviewLabel}>{tr('Your recording', 'เสียงบันทึกของคุณ')}</AppText>
-              <AppText variant="caption" style={styles.pronunciationReviewDuration}>
-                {formatDuration(recordedDurationMillis)}
-              </AppText>
-            </Pressable>
-            {submitError ? <AppText variant="caption" style={styles.pronunciationSubmitError}>{submitError}</AppText> : null}
-            <Pressable accessibilityRole="button" onPress={() => void startRecording()} style={styles.pronunciationRedoButton}>
-              <Image source={audioRedoImage} contentFit="contain" style={styles.pronunciationRedoIcon} />
-              <AppText language={screenLanguage} variant="caption" style={styles.pronunciationRedoLabel}>{tr('Record again', 'บันทึกใหม่')}</AppText>
-            </Pressable>
-          </View>
-        );
-      }
-
-      if (phase === 'prompt') {
-        const isRetryAttempt = instructionalAttemptNumber === 2;
-        return (
-          <View style={[
-            styles.pronunciationActionCard,
-            styles.speakingPromptActionCard,
-            styles.conversationActionCard,
-            isRetryAttempt ? styles.translationRetryActionCard : null,
-          ]}>
-            <AppText language={screenLanguage} variant="caption" style={[styles.pronunciationActionTitle, styles.microphoneActionTitle, styles.speakingPromptActionTitle]}>
-              {isRetryAttempt ? tr('Try again!', 'ลองอีกครั้ง!') : tr('Translate the sentence', 'แปลประโยค')}
-            </AppText>
-            <View style={[
-              styles.translationRecordingCore,
-              isRetryAttempt ? styles.translationRecordingCoreWithHearPailin : null,
-            ]} pointerEvents="box-none">
-              <AppText language={screenLanguage} variant="caption" style={styles.pronunciationActionHint}>{tr('Tap to speak', 'แตะเพื่อพูด')}</AppText>
-              <RecordingButtonEmphasis>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Start recording"
-                  onPress={() => void startRecording()}
-                  style={[
-                    styles.pronunciationMicButton,
-                    styles.pronunciationMicButtonEmphasized,
-                    isRetryAttempt ? styles.translationRetryMicButton : null,
-                  ]}
-                >
-                  <Image source={microphoneWhiteImage} contentFit="contain" style={styles.pronunciationMicIcon} />
-                </Pressable>
-              </RecordingButtonEmphasis>
-              <AppText
-                language={screenLanguage}
-                variant="caption"
-                style={[
-                  styles.pronunciationAttemptLabel,
-                  isRetryAttempt ? styles.translationRetryAttemptLabel : null,
-                ]}
-              >
-                {tr(`Try ${instructionalAttemptNumber} of 2`, `ครั้งที่ ${instructionalAttemptNumber} จาก 2`)}
-              </AppText>
-            </View>
-            {isRetryAttempt ? renderHearPailin() : renderExample()}
-          </View>
-        );
-      }
-
-      return null;
+    const showSkip = !correct && !completed && result?.status !== 'continue_with_correction' && !recording;
+    const primaryLabel = unclearAudioLimitReached ? tr('EXIT PRACTICE', 'ออกจากการฝึก')
+      : retry ? tr('TRY AGAIN', 'ลองอีกครั้ง') : tr('CONTINUE', 'ไปต่อ');
+    const primaryAction = () => {
+      if (unclearAudioLimitReached) router.back();
+      else if (retry) setPhase('prompt');
+      else goNext();
     };
 
     return (
       <View style={styles.speakingExperience}>
-      <ScrollView
-        style={styles.pronunciationScroll}
-        contentContainerStyle={[
-          styles.pronunciationScrollContent,
-          showResultFooter
-            ? styles.conversationScrollContentWithFooter
-            : { paddingBottom: Math.max(theme.spacing.lg, insets.bottom + theme.spacing.md) },
-        ]}
-        showsVerticalScrollIndicator={false}
-      >
-        <AppText language={screenLanguage} variant="caption" style={styles.pronunciationEyebrow}>{tr('THAI TO ENGLISH', 'แปลไทยเป็นอังกฤษ')}</AppText>
-
-        <PailinCoachBubble tone={coachTone} instruction={tr('Say it in English!', 'พูดเป็นภาษาอังกฤษ!')} language={screenLanguage} plain overlapCard />
-
-        <View style={styles.translationPromptCard}>
-          <AppText language="th" variant="title" style={styles.translationPromptThai}>{question.prompt_th}</AppText>
-          {question.test_answer_en ? (
-            <AppText variant="caption" style={styles.translationTestAnswer}>{question.test_answer_en}</AppText>
-          ) : null}
-          <View style={styles.translationDirectionPill}>
-            <AppText variant="caption" style={styles.translationDirectionLabel}>Thai</AppText>
-            <MaterialIcons name="arrow-forward" size={20} color="#C4A807" />
-            <AppText variant="caption" style={styles.translationDirectionLabel}>English</AppText>
+        <ScrollView style={styles.pronunciationScroll} contentContainerStyle={styles.exerciseContent} showsVerticalScrollIndicator={false}>
+          {!guidedMode && <PracticeProgress position={question.position} total={practiceSet.question_count} />}
+          <View style={[styles.banner, { boxShadow: `4px 4px 0px ${accent}, 4px 4px 0px 1.5px ${practiceColors.text}` }]}>
+            <View style={styles.bannerCopy}>
+              <AppText language={screenLanguage} style={styles.bannerTitle}>{title}</AppText>
+              <AppText language={screenLanguage} style={styles.bannerDetail}>{detail}</AppText>
+            </View>
+            <Image source={unclear ? pailinCantHearImage : correct ? pailinGoodJobImage : graded ? pailinTryAgainImage : pailinDoTheTaskImage} contentFit="contain" contentPosition="bottom" style={styles.bannerImage} />
           </View>
+          <View style={[styles.promptArea, graded && styles.gradedPromptArea]}>
+            {open && question.prompt_audio_url && playback(false)}
+            <AppText language={translation ? 'th' : 'en'} style={styles.promptTitle}>{translation ? question.prompt_th : question.prompt_en}</AppText>
+            {!translation && question.prompt_th && <AppText language="th" style={styles.promptTranslation}>{question.prompt_th}</AppText>}
+            <View style={styles.inlineRow}>
+              {!open && question.prompt_audio_url && (!translation || graded) && playback(false, graded ? tr('Pailin', 'ไพลิน') : undefined)}
+              {graded && recordedUri && playback(true, open ? tr('Your answer', 'คำตอบของคุณ') : tr('You', 'คุณ'))}
+            </View>
+            {open && !graded && example?.en && (
+              <>
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: showExample }} onPress={() => setShowExample(!showExample)} style={styles.inlineRow}>
+                  <MaterialIcons name="visibility" size={15} color={practiceColors.checkButton} />
+                  <AppText language={screenLanguage} style={styles.textLink}>{showExample ? tr('Hide example answer', 'ซ่อนตัวอย่างคำตอบ') : tr('Example answer', 'ตัวอย่างคำตอบ')}</AppText>
+                </Pressable>
+                {showExample && <View style={styles.exampleCopy}>
+                  <AppText style={styles.controlLabel}>{example.en}</AppText>
+                  {example.th && <AppText language="th" style={styles.bannerDetail}>{example.th}</AppText>}
+                </View>}
+              </>
+            )}
+          </View>
+        </ScrollView>
+        <View style={[styles.speakingFooter, { paddingBottom: Math.max(10, insets.bottom + 6) }]}>
+          {canRecord && <View style={styles.micArea}>
+            <View style={styles.bubble}>
+              {recording && <View style={styles.recordingDot} />}
+              <AppText language={screenLanguage} style={styles.controlLabel}>{micLabel}</AppText>
+              <View style={styles.bubbleTail} />
+            </View>
+            <View style={styles.micFrame}>
+              {!recording && <RecordingButtonEmphasis />}
+              <Pressable motionDisabled accessibilityRole="button" accessibilityLabel={micLabel} disabled={skipPending} onPressIn={startRecording} onPressOut={stopRecording} style={[styles.mic, recording && styles.activeMic]}>
+                <MaterialIcons name="mic" size={60} color={recording ? practiceColors.text : '#FFF'} />
+              </Pressable>
+            </View>
+          </View>}
+          {__DEV__ && !guidedMode && canRecord && !busy && question.prompt_audio_url && (
+            <Button title="Use sample audio (Simulator)" variant="outline" onPress={loadSampleRecording} />
+          )}
+          {completed && <Button language={screenLanguage} title={tr('Retest in a fresh session', 'ทดสอบใหม่ในรอบใหม่')} onPress={retestInFreshSession} />}
+          {(graded || unclearAudioLimitReached) && <Pressable accessibilityRole="button" disabled={skipPending} onPress={primaryAction} style={[styles.conversationResultButton, { backgroundColor: correct ? '#B9E671' : practiceColors.checkButton }]}>
+            <AppText language={screenLanguage} style={[styles.conversationResultButtonLabel, { color: correct ? practiceColors.text : '#FFF' }]}>{primaryLabel}</AppText>
+          </Pressable>}
+          {(showSkip || recording) && <View style={styles.skipSlot}>
+            {showSkip && <Pressable accessibilityRole="button" disabled={busy} onPress={skipCurrentQuestion} style={styles.conversationResultSkipButton}>
+              <AppText language={screenLanguage} style={styles.conversationResultSkipLabel}>{skipPending ? tr('SKIPPING…', 'กำลังข้าม…') : tr('SKIP', 'ข้าม')}</AppText>
+            </Pressable>}
+          </View>}
         </View>
-
-        {showEvaluation && evaluation ? (
-          <View style={[
-            styles.conversationLearnerAnswerCard,
-            correctResult
-              ? styles.conversationLearnerAnswerSuccess
-              : isUnclear
-                ? styles.pronunciationFeedbackUnclear
-                : styles.conversationLearnerAnswerError,
-          ]}>
-            <View style={styles.conversationLearnerAnswerRow}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Play your answer"
-                disabled={!recordedUri}
-                onPress={() => void toggleRecordingAudio()}
-                style={!recordedUri ? styles.playbackButtonDisabled : null}
-              >
-                <Image
-                  source={recordingPlayerStatus.playing
-                    ? (correctResult ? pauseGreenImage : pauseRedImage)
-                    : (correctResult ? playGreenImage : playRedImage)}
-                  contentFit="contain"
-                  style={styles.conversationLearnerPlayIcon}
-                />
-              </Pressable>
-              <View style={styles.conversationLearnerAnswerCopy}>
-                <AppText language={screenLanguage} variant="caption" style={styles.conversationLearnerAnswerTitle}>{tr('Your answer:', 'คำตอบของคุณ:')}</AppText>
-                <AppText
-                  variant="caption"
-                  style={[
-                    styles.conversationLearnerTranscript,
-                    !learnerTranscript ? styles.conversationLearnerTranscriptUnavailable : null,
-                  ]}
-                >
-                  {learnerTranscript
-                    || (isUnclear
-                      ? 'We couldn’t confidently transcribe this recording.'
-                      : 'Transcript unavailable.')}
-                </AppText>
-              </View>
-            </View>
-          </View>
-        ) : null}
-
-        {renderAttemptPanel()}
-      </ScrollView>
-
-      {showResultFooter ? (
-        <FeedbackEntrance style={styles.conversationResultFooterEntrance}>
-          <View
-            style={[
-              styles.conversationResultFooter,
-              correctResult
-                ? styles.conversationResultFooterSuccess
-                : isUnclear
-                  ? styles.conversationResultFooterUnclear
-                  : styles.conversationResultFooterError,
-              { paddingBottom: Math.max(10, insets.bottom + 6) },
-            ]}
-          >
-            <View style={styles.conversationFeedbackDetail}>
-              <Image
-                source={correctResult ? starsGreenImage : isUnclear ? starsYellowImage : starsRedImage}
-                contentFit="contain"
-                style={styles.conversationFeedbackStars}
-              />
-              <View style={styles.conversationFeedbackCopy}>
-                {feedbackBulletDescriptions.map((description, index) => (
-                  <AppText key={`${index}-${description}`} variant="caption" style={styles.conversationFeedbackText}>
-                    {description}
-                  </AppText>
-                ))}
-              </View>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                if (unclearAudioLimitReached) {
-                  router.back();
-                } else if (retryReady) {
-                  if (isUnclear) {
-                    void startRecording();
-                  } else {
-                    setPhase('prompt');
-                  }
-                } else {
-                  goNext();
-                }
-              }}
-              style={({ pressed }) => [
-                styles.conversationResultButton,
-                correctResult
-                  ? styles.conversationResultButtonSuccess
-                  : isUnclear
-                    ? styles.conversationResultButtonUnclear
-                    : styles.conversationResultButtonError,
-                pressed ? styles.conversationResultButtonPressed : null,
-              ]}
-            >
-              <AppText variant="caption" style={styles.conversationResultButtonLabel}>
-                {unclearAudioLimitReached
-                  ? tr('EXIT PRACTICE', 'ออกจากการฝึก')
-                  : isUnclear
-                    ? tr('RECORD AGAIN', 'บันทึกใหม่')
-                    : retryReady
-                      ? tr('TRY AGAIN', 'ลองอีกครั้ง')
-                      : tr('CONTINUE', 'ไปต่อ')}
-              </AppText>
-            </Pressable>
-            {!correctResult && !finalResult && !unclearAudioLimitReached ? (
-              <Pressable
-                accessibilityRole="button"
-                disabled={skipPending}
-                onPress={() => void skipCurrentQuestion()}
-                style={styles.conversationResultSkipButton}
-              >
-                <AppText variant="caption" style={styles.conversationResultSkipLabel}>
-                  {skipPending ? tr('SKIPPING…', 'กำลังข้าม…') : tr('SKIP', 'ข้าม')}
-                </AppText>
-              </Pressable>
-            ) : null}
-          </View>
-        </FeedbackEntrance>
-      ) : null}
-      {renderSubmissionFooter()}
       </View>
     );
   };
@@ -2921,21 +1471,12 @@ function SpeakingCoachTestScreen() {
       ...locallyCorrectQuestionIds,
     ]);
     const correctCount = [...questionIds].filter((questionId) => correctIds.has(questionId)).length;
-    const needsReviewCount = Math.max(0, completedSet.question_count - correctCount);
     const nextQuestionIndex = session.current_question_id === null
       ? -1
       : questions.findIndex(({ question }) => question.id === session.current_question_id);
     const hasNextSet = session.current_question_id !== null
       && !questionIds.has(session.current_question_id)
       && (nextQuestionIndex < 0 || questions[nextQuestionIndex].practiceSet.id !== completedSet.id);
-    const copy = SET_COMPLETION_COPY[completedSet.practice_type];
-    const itemLabel = completedSet.question_count === 1 ? copy.singular : copy.plural;
-    const thaiPracticeSummary = completedSet.practice_type === 'pronunciation'
-      ? `คุณฝึกออกเสียงแล้ว ${completedSet.question_count} ประโยค`
-      : completedSet.practice_type === 'open'
-        ? `คุณฝึกตอบแล้ว ${completedSet.question_count} คำถาม`
-        : `คุณฝึกแปลแล้ว ${completedSet.question_count} ประโยค`;
-
     return (
       <ScrollView
         style={styles.setCompletionScroll}
@@ -2945,42 +1486,13 @@ function SpeakingCoachTestScreen() {
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <AppText variant="caption" style={styles.pronunciationEyebrow}>
-          {(th ? THAI_TYPE_COPY : TYPE_COPY)[completedSet.practice_type].eyebrow}
-        </AppText>
-
-        <View style={styles.setCompletionHero}>
-          <Image source={pailinSetCompleteImage} contentFit="contain" style={styles.setCompletionImage} />
-          <View style={[styles.setProgressCard, needsReviewCount === 0 ? styles.setProgressCardPerfect : null]}>
-            <AppText language={screenLanguage} variant="title" style={styles.setCompletionTitle}>{tr('You finished this set!', 'คุณฝึกชุดนี้เสร็จแล้ว!')}</AppText>
-            <AppText language={screenLanguage} variant="body" numberOfLines={th ? 1 : undefined} style={styles.setCompletionSubtitle}>
-              {th ? thaiPracticeSummary : `You practiced ${copy.action}\n${completedSet.question_count} ${itemLabel}.`}
-            </AppText>
-            <View style={styles.setProgressStats}>
-              <View style={styles.setProgressStat}>
-                <View style={[styles.setProgressStatusIcon, styles.setProgressCorrectIcon]}>
-                  <MaterialIcons name="check" size={25} color={theme.colors.text} />
-                </View>
-                <SetCompletionScoreNumber value={correctCount} fill="#B9E671" />
-                <AppText language={screenLanguage} variant="caption" style={styles.setProgressStatLabel}>{tr('correct', 'ถูกต้อง')}</AppText>
-              </View>
-              {needsReviewCount > 0 ? (
-                <>
-                  <View style={styles.setProgressDivider} />
-                  <View style={styles.setProgressStat}>
-                    <View style={[styles.setProgressStatusIcon, styles.setProgressReviewIcon]}>
-                      <MaterialIcons name="close" size={25} color={theme.colors.text} />
-                    </View>
-                    <SetCompletionScoreNumber value={needsReviewCount} fill="#FD6969" />
-                    <AppText language={screenLanguage} variant="caption" style={styles.setProgressStatLabel}>{tr('needs review', 'ควรทบทวน')}</AppText>
-                  </View>
-                </>
-              ) : null}
-            </View>
+        <View style={styles.completionHero}>
+          <AppText language={screenLanguage} style={styles.promptTitle}>{tr('Wow, nice work!', 'เก่งมาก!')}</AppText>
+          <Image source={pailinGoodJobImage} contentFit="contain" style={styles.completionImage} />
+          <View style={styles.completionScore}>
+            <AppText language={screenLanguage} style={styles.promptTitle}>{correctCount} / {completedSet.question_count} {tr('correct', 'ถูกต้อง')}</AppText>
           </View>
         </View>
-
-        <View style={styles.setCompletionButtonSpacer} />
 
         <Pressable
           accessibilityRole="button"
@@ -3029,35 +1541,54 @@ function SpeakingCoachTestScreen() {
       {completedPracticeSetId !== null ? (
         renderSetCompletion()
       ) : phase === 'evaluating' ? (
-        renderEvaluating()
-      ) : practiceSet.practice_type === 'pronunciation' ? (
-        renderPronunciationExperience()
-      ) : practiceSet.practice_type === 'open' ? (
-        renderConversationExperience()
-      ) : practiceSet.practice_type === 'translation' ? (
-        renderTranslationExperience()
-      ) : phase === 'correct' ? (
-        renderCorrect()
-      ) : phase === 'feedback' ? (
-        <ScrollView contentContainerStyle={styles.scrollContent}>{renderFeedback()}</ScrollView>
+        <View style={styles.fullState}><SpeakingCoachLoader /></View>
+      ) : phase === 'evaluation_error' && failedRecording ? (
+        <View style={styles.fullState}>
+          <AppText language={screenLanguage} style={styles.bannerTitle}>{tr('Couldn’t check your recording', 'ตรวจเสียงบันทึกไม่ได้')}</AppText>
+          <Button language={screenLanguage} title={tr('TRY AGAIN', 'ลองอีกครั้ง')} onPress={() => void submitRecording(failedRecording)} />
+        </View>
       ) : (
-        <ScrollView contentContainerStyle={styles.scrollContent}>
-          {!guidedMode ? <PracticeProgress {...activeQuestion} /> : null}
-          <AppText variant="caption" style={styles.eyebrow}>{typeCopy.eyebrow}</AppText>
-          <View style={styles.introBlock}>
-            <AppText variant="title" style={styles.mainTitle}>{typeCopy.title}</AppText>
-            {typeCopy.subtitle ? <AppText variant="body" style={styles.centerText}>{typeCopy.subtitle}</AppText> : null}
-          </View>
-          {renderPromptCard()}
-          {renderRecordingArea()}
-          {renderSubmissionFooter()}
-        </ScrollView>
+        renderExercise()
       )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  guidedHeader: { width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: 18, paddingBottom: 8 },
+  headerRow: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  headerTitle: { fontSize: 18, fontWeight: '700' },
+  progressTrack: { flexGrow: 1, height: 10, maxHeight: 10, borderWidth: 1.5, borderColor: practiceColors.text, borderRadius: 8, backgroundColor: 'white', overflow: 'hidden' },
+  progressFill: { height: '100%', borderRadius: 6, backgroundColor: practiceColors.checkButton },
+  exerciseContent: { flexGrow: 1, width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: 18, paddingVertical: 16, gap: 12 },
+  banner: { minHeight: 86, flexDirection: 'row', alignItems: 'center', backgroundColor: 'white', borderRadius: 10, borderWidth: 1.5, borderColor: practiceColors.text, marginRight: 4 },
+  bannerCopy: { flex: 1, paddingLeft: 18, paddingVertical: 12, gap: 3 },
+  bannerTitle: { fontSize: 21, lineHeight: 28, fontWeight: '700' },
+  bannerDetail: { fontSize: 13, lineHeight: 19, color: '#636363', fontWeight: '600' },
+  bannerImage: { width: 84, height: 78, alignSelf: 'flex-end', marginHorizontal: 6 },
+  gradedPromptArea: { paddingBottom: 110 },
+  promptArea: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: 18, gap: 12 },
+  promptTitle: { fontWeight: '700', fontSize: 29, lineHeight: 39, textAlign: 'center' },
+  promptTranslation: { color: '#666', fontWeight: '600', textAlign: 'center' },
+  inlineRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  audioCircle: { ...practiceNeoShadowStyle, backgroundColor: 'white', width: 48, height: 48, borderRadius: 24, justifyContent: 'center', alignItems: 'center' },
+  audioPill: { ...practiceNeoShadowStyle, boxShadow: '3px 3px 0px #FFCF36, 3px 3px 0px 1.5px #1E1E1E', flexDirection: 'row', gap: 6, backgroundColor: 'white', borderRadius: 24, minHeight: 42, paddingHorizontal: 16, alignItems: 'center' },
+  controlLabel: { fontSize: 14, fontWeight: '600', textAlign: 'center' },
+  textLink: { fontSize: 13, color: practiceColors.checkButton, fontWeight: '600', textAlign: 'center' },
+  exampleCopy: { alignItems: 'center', gap: 3 },
+  speakingFooter: { width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: 16, gap: 10 },
+  skipSlot: { minHeight: 18, justifyContent: 'center' },
+  micArea: { alignItems: 'center', paddingBottom: 12 },
+  bubble: { flexDirection: 'row', gap: 7, minWidth: 164, minHeight: 34, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 3, borderWidth: 2, borderColor: practiceColors.text, borderRadius: 11, backgroundColor: 'white', zIndex: 1 },
+  bubbleTail: { position: 'absolute', bottom: -7, alignSelf: 'center', width: 12, height: 12, transform: [{ rotate: '45deg' }], borderRightWidth: 2, borderBottomWidth: 2, borderColor: practiceColors.text, backgroundColor: 'white' },
+  recordingDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#FD6969' },
+  micFrame: { height: 138, justifyContent: 'center', alignItems: 'center', width: 220 },
+  mic: { ...practiceNeoShadowStyle, width: 106, height: 106, borderRadius: 53, alignItems: 'center', justifyContent: 'center', backgroundColor: practiceColors.checkButton },
+  activeMic: { backgroundColor: '#BCECFF', boxShadow: '0px 0px 0px 8px #D2F2FF, 0px 0px 0px 16px #E3F7FF' },
+  completionHero: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', gap: 8 },
+  completionImage: { width: 142, height: 142 },
+  completionScore: { ...practiceNeoShadowStyle, backgroundColor: 'white', borderRadius: 40, paddingHorizontal: 28, paddingVertical: 8, marginTop: -10, boxShadow: '5px 6px 0px #BCECFF, 5px 6px 0px 1.5px #1E1E1E' },
+
   screen: { flex: 1, backgroundColor: '#F5F8FC' },
   welcomeScroll: { flex: 1 },
   welcomeScrollContent: {
@@ -3185,65 +1716,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 28,
     paddingTop: 2,
   },
-  setCompletionHero: { width: '100%', alignItems: 'center', marginTop: 54 },
-  setCompletionImage: { zIndex: 0, width: 220, height: 178, transform: [{ translateX: 10 }, { translateY: 30 }] },
-  setCompletionTitle: {
-    marginTop: 0,
-    fontSize: 25,
-    lineHeight: 34,
-    fontWeight: theme.typography.weights.bold,
-    textAlign: 'center',
-  },
-  setCompletionSubtitle: { marginTop: 8, fontSize: 15, lineHeight: 23, textAlign: 'center' },
-  setProgressCard: {
-    zIndex: 2,
-    width: '100%',
-    maxWidth: 400,
-    minHeight: 310,
-    alignSelf: 'center',
-    marginTop: -18,
-    borderWidth: theme.borderWidths.primaryCard,
-    borderColor: theme.colors.border,
-    borderRadius: 20,
-    backgroundColor: theme.colors.surface,
-    paddingHorizontal: 24,
-    paddingTop: 46,
-    paddingBottom: 28,
-    boxShadow: `5px 7px 0px ${theme.colors.border}`,
-  },
-  setProgressCardPerfect: { paddingHorizontal: 42 },
-  setProgressStats: {
-    marginTop: 26,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  setProgressStat: { flex: 1, maxWidth: 150, alignItems: 'center' },
-  setProgressDivider: { width: 1, height: 142, marginHorizontal: 10, backgroundColor: '#D0D0D0' },
-  setProgressStatusIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: theme.colors.text,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  setProgressCorrectIcon: { backgroundColor: '#99C64F' },
-  setProgressReviewIcon: { backgroundColor: '#FF5858' },
-  setProgressNumberWrap: { width: 86, height: 76, marginTop: 8, position: 'relative' },
-  setProgressNumber: {
-    position: 'absolute',
-    width: '100%',
-    color: '#B9E671',
-    fontSize: 64,
-    lineHeight: 72,
-    fontWeight: theme.typography.weights.bold,
-    textAlign: 'center',
-    includeFontPadding: false,
-  },
-  setProgressNumberOutline: { color: theme.colors.text },
-  setProgressStatLabel: { marginTop: 2, fontSize: 16, lineHeight: 23, textAlign: 'center' },
   setCompletionButton: {
     width: '100%',
     minHeight: 50,
@@ -3271,7 +1743,7 @@ const styles = StyleSheet.create({
     gap: 0,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    boxShadow: 'none',
+    boxShadow: '2px 2px 0px #1E1E1E',
   },
   lessonNextSectionButtonPressed: {
     opacity: 0.9,
@@ -3285,7 +1757,6 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: theme.colors.border,
   },
-  setCompletionButtonSpacer: { flexGrow: 1, minHeight: 36 },
   setCompletionButtonLabel: {
     color: theme.colors.surface,
     ...theme.typography.buttonLabel,
@@ -3293,220 +1764,10 @@ const styles = StyleSheet.create({
   setCompletionButtonIcon: { width: 16, height: 16 },
   speakingExperience: { flex: 1 },
   pronunciationScroll: { flex: 1 },
-  pronunciationScrollContent: {
-    flexGrow: 1,
-    width: '100%',
-    maxWidth: 480,
-    alignSelf: 'center',
-    paddingHorizontal: 22,
-    paddingTop: 2,
-  },
-  pronunciationEyebrow: {
-    marginTop: 12,
-    color: '#286BEA',
-    fontSize: 13,
-    lineHeight: 20,
-    fontWeight: theme.typography.weights.bold,
-    letterSpacing: 0.9,
-    textAlign: 'center',
-  },
-  pronunciationCoachRow: {
-    minHeight: 106,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  pronunciationCoachRowOverlap: {
-    zIndex: 0,
-    justifyContent: 'flex-start',
-    marginTop: 12,
-    paddingLeft: 20,
-    transform: [{ translateY: 26 }],
-  },
-  pronunciationCoachRowOverlapUnclear: { transform: [{ translateX: -13 }, { translateY: 26 }] },
-  pronunciationCoachRowShiftRight: { left: 12 },
-  pronunciationCoachImage: { width: 150, height: 130 },
-  pronunciationCoachImageOverlapSuccess: { transform: [{ translateX: -12 }, { translateY: 7 }] },
-  pronunciationCoachImageOverlapError: { transform: [{ translateX: -9 }] },
-  pronunciationCoachImageOverlapUnclear: { transform: [{ translateX: -9 }] },
-  pronunciationCoachBubble: {
-    minWidth: 128,
-    minHeight: 40,
-    marginLeft: -41,
-    borderWidth: 1,
-    borderRadius: 9,
-    borderBottomLeftRadius: 0,
-    paddingHorizontal: 15,
-    paddingVertical: 8,
-    transform: [{ translateY: -19 }],
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  pronunciationCoachBubbleInstruction: {
-    borderColor: '#B8DFFD',
-    backgroundColor: '#E9F5FF',
-  },
-  pronunciationCoachBubbleSuccess: { borderColor: '#A9E64D', backgroundColor: '#F0FFD9' },
-  pronunciationCoachBubbleUnclear: {
-    marginLeft: -24,
-    borderColor: '#F0C419',
-    backgroundColor: '#FFFBE8',
-  },
-  pronunciationCoachBubbleError: {
-    marginLeft: -24,
-    borderColor: '#FF6268',
-    backgroundColor: '#FFF0F1',
-  },
-  pronunciationCoachMessagePlain: {
-    minWidth: 0,
-    minHeight: 0,
-    marginLeft: -42,
-    borderWidth: 0,
-    borderRadius: 0,
-    backgroundColor: 'transparent',
-    paddingHorizontal: 0,
-    paddingVertical: 0,
-    justifyContent: 'flex-start',
-  },
-  pronunciationCoachMessagePlainInstruction: { backgroundColor: 'transparent' },
-  pronunciationCoachMessagePlainSuccess: { backgroundColor: 'transparent' },
-  pronunciationCoachMessagePlainUnclear: { backgroundColor: 'transparent' },
-  pronunciationCoachMessagePlainError: { backgroundColor: 'transparent' },
-  pronunciationCoachMessageOverlap: { marginLeft: -26 },
-  pronunciationCoachMessageOverlapUnclear: { marginLeft: -32 },
-  pronunciationCoachMessageOverlapInstruction: { marginLeft: -42 },
-  pronunciationCoachMessage: { fontSize: 12, lineHeight: 17, fontWeight: theme.typography.weights.semibold },
-  pronunciationCoachMessagePlainText: { fontSize: 16, lineHeight: 22 },
-  pronunciationCoachMessageSuccess: { color: '#84B53C' },
-  pronunciationCoachMessageUnclear: { color: '#1E1E1E' },
-  pronunciationCoachMessageError: { color: '#F65555' },
-  pronunciationSentenceCard: {
-    zIndex: 1,
-    width: '100%',
-    minHeight: 142,
-    borderWidth: theme.borderWidths.primaryCard,
-    borderColor: theme.colors.border,
-    borderRadius: 10,
-    backgroundColor: theme.colors.surface,
-    paddingHorizontal: 14,
-    paddingTop: 17,
-    paddingBottom: 13,
-    alignItems: 'center',
-    boxShadow: `4px 4px 0px ${theme.colors.border}`,
-  },
-  pronunciationSentenceEnglish: {
-    fontSize: 19,
-    lineHeight: 27,
-    fontWeight: theme.typography.weights.bold,
-    textAlign: 'center',
-  },
-  pronunciationSentenceThai: {
-    width: '100%',
-    marginVertical: 9,
-    color: '#777777',
-    fontSize: 14,
-    lineHeight: 21,
-    fontWeight: theme.typography.weights.semibold,
-    textAlign: 'center',
-    textAlignVertical: 'center',
-  },
-  pronunciationPlaybackRow: {
-    width: '100%',
-    marginTop: 0,
-    borderTopWidth: 1,
-    borderTopColor: '#D9D9D9',
-    borderStyle: 'dashed',
-    paddingTop: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-  },
-  pronunciationPlaybackRowWithoutTranslation: { marginTop: 8 },
-  pronunciationPlaybackRowResult: {
-    marginTop: 8,
-  },
-  pronunciationPlaybackButton: {
-    width: 140,
-    maxWidth: '47%',
-    minHeight: 38,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: 20,
-    backgroundColor: theme.colors.surface,
-    paddingHorizontal: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-  },
-  pronunciationPlaybackIcon: { width: 23, height: 23 },
-  pronunciationPlaybackLabel: { fontSize: 12, lineHeight: 17, fontWeight: theme.typography.weights.semibold },
-  pronunciationActionCard: {
-    width: '100%',
-    minHeight: 174,
-    marginTop: 18,
-    borderWidth: 1,
-    borderColor: '#B8DFFD',
-    borderRadius: 9,
-    backgroundColor: '#EAF5FF',
-    paddingHorizontal: 20,
-    paddingVertical: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pronunciationNeoActionCard: {
-    ...practiceNeoShadowStyle,
-    borderRadius: 11,
-    backgroundColor: practiceColors.question,
-    boxShadow: `4px 4px 0px ${theme.colors.border}`,
-  },
-  pronunciationRecordingActionCard: {
-    backgroundColor: practiceColors.incorrectPanel,
-  },
-  speakingPromptActionCard: { minHeight: 230, paddingVertical: 24 },
-  pronunciationActionTitle: { fontSize: 18, lineHeight: 24, fontWeight: theme.typography.weights.semibold },
-  microphoneActionTitle: { fontSize: 20, lineHeight: 28, fontWeight: theme.typography.weights.bold },
-  speakingPromptActionTitle: { letterSpacing: -0.5 },
-  pronunciationActionHint: { marginTop: 2, color: '#777777', fontSize: 12, lineHeight: 18, fontWeight: theme.typography.weights.semibold },
-  recordingPulseContainer: {
-    width: 90,
-    height: 90,
-    marginTop: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  recordingPulseRing: {
-    position: 'absolute',
-    width: 70,
-    height: 70,
-    borderRadius: 35,
-    backgroundColor: '#FFB5B8',
-  },
-  pronunciationRecordControl: { width: 70, height: 70 },
-  pronunciationTimerRow: { marginTop: 11, flexDirection: 'row', alignItems: 'center', gap: 4 },
-  pronunciationTimerDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: '#FF6268' },
-  pronunciationTimerText: { color: '#9A9A9A', fontSize: 10, lineHeight: 15 },
-  pronunciationMicButton: {
-    width: 78,
-    height: 78,
-    marginTop: 12,
-    borderRadius: 39,
-    borderWidth: 8,
-    borderColor: '#DBECFF',
-    backgroundColor: '#2F6EEA',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pronunciationMicButtonEmphasized: { marginTop: 0 },
   recordingButtonEmphasis: {
-    width: 172,
+    width: 214,
     height: 90,
-    marginTop: 12,
-    position: 'relative',
+    position: 'absolute',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -3515,7 +1776,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 5,
     borderRadius: 3,
-    backgroundColor: '#286BEA',
+    backgroundColor: '#FFCA24',
   },
   recordingEmphasisLeftTop: { left: 13, top: 18, transform: [{ rotate: '28deg' }] },
   recordingEmphasisLeftMiddle: { left: 5, top: 42 },
@@ -3523,266 +1784,8 @@ const styles = StyleSheet.create({
   recordingEmphasisRightTop: { right: 13, top: 18, transform: [{ rotate: '-28deg' }] },
   recordingEmphasisRightMiddle: { right: 5, top: 42 },
   recordingEmphasisRightBottom: { right: 13, bottom: 18, transform: [{ rotate: '28deg' }] },
-  pronunciationMicIcon: { width: 43, height: 43 },
-  pronunciationAttemptLabel: { marginTop: 11, color: '#777777', fontSize: 12, lineHeight: 18, fontWeight: theme.typography.weights.semibold },
-  pronunciationReviewPlayback: {
-    width: '100%',
-    minHeight: 38,
-    marginTop: 14,
-    borderWidth: 1,
-    borderColor: '#62BDF4',
-    borderRadius: 7,
-    backgroundColor: theme.colors.surface,
-    paddingHorizontal: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  pronunciationReviewPlaybackDeepBlue: { borderColor: practiceColors.checkButton },
-  pronunciationReviewPlayButton: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: practiceColors.checkButton,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pronunciationReviewPlayIcon: { width: 23, height: 23 },
-  pronunciationReviewLabel: { flex: 1, marginLeft: 6, fontSize: 11, lineHeight: 16, fontWeight: theme.typography.weights.semibold },
-  pronunciationReviewDuration: { color: '#969696', fontSize: 10, lineHeight: 15 },
-  pronunciationRedoButton: { marginTop: 19, flexDirection: 'row', alignItems: 'center', gap: 4 },
-  pronunciationRedoIcon: { width: 14, height: 14 },
-  pronunciationRedoLabel: { fontSize: 10, lineHeight: 15 },
-  pronunciationSubmitError: { marginTop: 7, color: theme.colors.error, fontSize: 10, lineHeight: 15, textAlign: 'center' },
-  pronunciationScrollContentWithFooter: { paddingBottom: 0 },
-  pronunciationFeedbackCard: {
-    width: '100%',
-    minHeight: 80,
-    marginTop: 18,
-    borderWidth: 1,
-    borderRadius: 9,
-    paddingHorizontal: 15,
-    paddingVertical: 13,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  pronunciationFeedbackSuccess: { borderColor: '#A9E64D', backgroundColor: '#F0FFD9' },
-  pronunciationFeedbackUnclear: { borderColor: '#F0C419', backgroundColor: '#FFFBE8' },
-  pronunciationFeedbackError: { borderColor: '#FF6268', backgroundColor: '#FFF0F1' },
-  pronunciationFeedbackStars: { width: 42, height: 42 },
-  pronunciationFeedbackCopy: { flex: 1, gap: 3 },
-  pronunciationFeedbackTitle: { fontSize: 13, lineHeight: 18, fontWeight: theme.typography.weights.semibold },
-  pronunciationFeedbackText: { fontSize: 12, lineHeight: 18 },
-  pronunciationSkipLabel: { color: '#666666', fontSize: 11, lineHeight: 15, fontWeight: theme.typography.weights.medium, textDecorationLine: 'underline' },
-  speakingAnswerFooter: {
-    width: '100%',
-    maxWidth: 480,
-    alignSelf: 'center',
-    marginTop: 'auto',
-  },
-  inlineSkipButton: { alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 3 },
-  pronunciationContinueButton: {
-    width: '100%',
-    minHeight: 50,
-    marginTop: 'auto',
-    borderWidth: 1,
-    borderColor: '#14213B',
-    borderRadius: 26,
-    backgroundColor: '#2F6EEA',
-    alignItems: 'center',
-    justifyContent: 'center',
-    boxShadow: '4px 4px 0px #14213B',
-  },
-  pronunciationContinueLabel: { color: theme.colors.surface, ...theme.typography.buttonLabel },
-  conversationPromptCard: {
-    width: '100%',
-    minHeight: 142,
-    borderWidth: theme.borderWidths.primaryCard,
-    borderColor: theme.colors.border,
-    borderRadius: 10,
-    backgroundColor: theme.colors.surface,
-    paddingHorizontal: 18,
-    paddingTop: 20,
-    paddingBottom: 14,
-    alignItems: 'center',
-    boxShadow: `4px 4px 0px ${theme.colors.border}`,
-  },
-  conversationPromptEnglishRow: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'center',
-    gap: 9,
-  },
-  conversationPromptAudioButton: { transform: [{ translateX: 8 }] },
-  conversationPromptAudioIcon: { width: 24, height: 24, marginTop: 2 },
-  conversationPromptAudioSpacer: { width: 24 },
-  conversationPromptEnglish: {
-    flex: 1,
-    fontSize: 20,
-    lineHeight: 28,
-    fontWeight: theme.typography.weights.bold,
-    textAlign: 'center',
-  },
-  conversationPromptThai: {
-    marginTop: 7,
-    color: '#9A9A9A',
-    fontSize: 14,
-    lineHeight: 21,
-    fontWeight: theme.typography.weights.semibold,
-    textAlign: 'center',
-  },
-  conversationTipBox: {
-    width: '100%',
-    minHeight: 36,
-    marginTop: 20,
-    borderWidth: 1,
-    borderColor: '#C4A807',
-    borderRadius: 10,
-    backgroundColor: '#FFFCE5',
-    paddingHorizontal: 48,
-    paddingVertical: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  conversationTipText: {
-    color: '#C4A807',
-    fontSize: 11,
-    lineHeight: 16,
-    fontWeight: theme.typography.weights.semibold,
-    textAlign: 'center',
-  },
-  conversationActionCard: {
-    ...practiceNeoShadowStyle,
-    minHeight: 270,
-    borderRadius: 11,
-    backgroundColor: practiceColors.question,
-    boxShadow: `4px 4px 0px ${theme.colors.border}`,
-  },
-  conversationAlignedActionCard: { justifyContent: 'flex-start' },
-  conversationActionTitle: {
-    fontSize: 18,
-    lineHeight: 24,
-    fontWeight: theme.typography.weights.semibold,
-    letterSpacing: 0.5,
-  },
-  conversationRetestButton: { width: '100%', marginTop: 18 },
-  conversationExampleButton: {
-    minHeight: 28,
-    marginTop: 12,
-    borderWidth: 1,
-    borderColor: '#9D9D9D',
-    borderRadius: 10,
-    backgroundColor: theme.colors.surface,
-    paddingHorizontal: 13,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  conversationExampleButtonLabel: {
-    color: '#9D9D9D',
-    fontSize: 11,
-    lineHeight: 16,
-    fontWeight: theme.typography.weights.semibold,
-  },
-  conversationExampleAnswer: {
-    width: '72%',
-    minHeight: 58,
-    marginTop: 12,
-    borderWidth: 1,
-    borderColor: '#9D9D9D',
-    borderRadius: 10,
-    backgroundColor: theme.colors.surface,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    alignItems: 'center',
-  },
-  conversationExampleEnglish: {
-    fontSize: 12,
-    lineHeight: 18,
-    fontWeight: theme.typography.weights.semibold,
-    textAlign: 'center',
-  },
-  conversationExampleThai: { color: '#9D9D9D', fontSize: 11, lineHeight: 16, textAlign: 'center' },
-  conversationExampleHide: {
-    marginTop: 3,
-    color: '#9D9D9D',
-    fontSize: 9,
-    lineHeight: 13,
-    fontWeight: theme.typography.weights.medium,
-    textDecorationLine: 'underline',
-  },
-  conversationScrollContentWithFooter: { paddingBottom: 0 },
-  conversationLearnerAnswerCard: {
-    width: '100%',
-    marginTop: 18,
-    borderWidth: 1,
-    borderRadius: 9,
-    overflow: 'hidden',
-  },
-  conversationLearnerAnswerSuccess: {
-    borderColor: practiceColors.correctButton,
-    backgroundColor: practiceColors.correctPanel,
-  },
-  conversationLearnerAnswerError: {
-    borderColor: practiceColors.incorrectButton,
-    backgroundColor: practiceColors.incorrectPanel,
-  },
-  conversationLearnerAnswerRow: {
-    minHeight: 65,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  conversationLearnerPlayIcon: { width: 38, height: 38 },
-  conversationLearnerAnswerCopy: { flex: 1, gap: 2 },
-  conversationLearnerAnswerTitle: {
-    fontSize: 12,
-    lineHeight: 17,
-    fontWeight: theme.typography.weights.bold,
-  },
-  conversationLearnerTranscript: { color: '#555555', fontSize: 12, lineHeight: 18 },
-  conversationLearnerTranscriptUnavailable: { color: '#777777', fontStyle: 'italic' },
-  conversationFeedbackDetail: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  conversationFeedbackStars: { width: 42, height: 42 },
-  conversationFeedbackCopy: { flex: 1, gap: 3 },
-  conversationFeedbackText: { color: practiceColors.text, fontSize: 12, lineHeight: 18 },
-  conversationResultFooterEntrance: {
-    width: '100%',
-    maxWidth: 480,
-    alignSelf: 'center',
-  },
-  conversationResultFooter: {
-    width: '100%',
-    borderWidth: 1.5,
-    borderBottomWidth: 0,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    paddingHorizontal: 16,
-    paddingTop: 14,
-    gap: 12,
-  },
-  conversationResultFooterSuccess: {
-    borderColor: practiceColors.correctButton,
-    backgroundColor: practiceColors.correctPanel,
-  },
-  conversationResultFooterError: {
-    borderColor: practiceColors.incorrectButton,
-    backgroundColor: practiceColors.incorrectPanel,
-  },
-  conversationResultFooterUnclear: {
-    borderColor: '#F1DB35',
-    backgroundColor: '#FFFCE5',
-  },
   conversationResultButton: {
+    ...practiceNeoShadowStyle,
     width: '100%',
     minHeight: 44,
     borderWidth: 1.5,
@@ -3793,10 +1796,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  conversationResultButtonSuccess: { backgroundColor: practiceColors.correctButton },
-  conversationResultButtonError: { backgroundColor: practiceColors.incorrectButton },
-  conversationResultButtonUnclear: { backgroundColor: '#F1DB35' },
-  conversationResultButtonPressed: { opacity: 0.86 },
   conversationResultButtonLabel: {
     color: practiceColors.text,
     ...theme.typography.buttonLabel,
@@ -3808,86 +1807,7 @@ const styles = StyleSheet.create({
     lineHeight: 14,
     textDecorationLine: 'underline',
   },
-  translationPromptCard: {
-    width: '100%',
-    minHeight: 122,
-    borderWidth: theme.borderWidths.primaryCard,
-    borderColor: theme.colors.border,
-    borderRadius: 10,
-    backgroundColor: theme.colors.surface,
-    paddingHorizontal: 18,
-    paddingVertical: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    boxShadow: `4px 4px 0px ${theme.colors.border}`,
-  },
-  translationPromptThai: {
-    fontSize: 25,
-    lineHeight: 36,
-    fontWeight: theme.typography.weights.bold,
-    textAlign: 'center',
-  },
-  translationTestAnswer: {
-    marginTop: 3,
-    color: '#6F6F6F',
-    fontSize: 13,
-    lineHeight: 19,
-    fontStyle: 'italic',
-    textAlign: 'center',
-  },
-  translationDirectionPill: {
-    marginTop: 8,
-    borderWidth: 1,
-    borderColor: '#C4A807',
-    borderRadius: 18,
-    backgroundColor: theme.colors.surface,
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  translationDirectionLabel: { color: '#C4A807', fontSize: 10, lineHeight: 15 },
-  translationRecordingCore: {
-    flex: 1,
-    width: '100%',
-    minHeight: 112,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  translationRecordingCoreWithHearPailin: { transform: [{ translateY: -10 }] },
-  translationRetryActionCard: { minHeight: 270 },
-  translationRetryMicButton: { marginTop: 0 },
-  translationRetryAttemptLabel: { marginTop: 9 },
-  translationHearPailinButton: {
-    zIndex: 10,
-    elevation: 10,
-    minWidth: 112,
-    minHeight: 30,
-    marginTop: 4,
-    borderWidth: 1,
-    borderColor: practiceColors.text,
-    borderRadius: 16,
-    backgroundColor: theme.colors.surface,
-    paddingHorizontal: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  translationHearPailinButtonDisabled: { opacity: 0.62 },
-  translationHearPailinButtonPressed: { opacity: 0.72 },
-  translationHearPailinIcon: { width: 18, height: 18 },
-  translationHearPailinLabel: {
-    color: practiceColors.text,
-    fontSize: 9,
-    lineHeight: 13,
-    fontWeight: theme.typography.weights.semibold,
-  },
   topBar: { minHeight: 64, paddingHorizontal: theme.spacing.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  resourceHeader: { width: '100%', maxWidth: 480, alignSelf: 'center', minHeight: 49, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center' },
-  resourceHeaderSide: { width: 44, height: 44 },
-  resourceHeaderProgress: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   screenTitleBlock: { gap: 1 },
   screenEyebrow: { color: theme.colors.accent, fontWeight: theme.typography.weights.bold, letterSpacing: 0.5 },
   selectedLessonTitle: { fontWeight: theme.typography.weights.semibold },
@@ -3906,66 +1826,6 @@ const styles = StyleSheet.create({
   newSessionButtonDisabled: { opacity: 0.4 },
   newSessionLabel: { color: theme.colors.accent, fontWeight: theme.typography.weights.semibold },
   closeButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  questionNavigation: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: theme.spacing.lg, paddingBottom: theme.spacing.md, flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
-  questionNavigationButton: { flex: 1, minHeight: 42, paddingVertical: theme.spacing.xs },
-  questionNavigationCount: { minWidth: 54, textAlign: 'center' },
-  scrollContent: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: theme.spacing.lg, paddingBottom: 48, gap: theme.spacing.lg },
-  progressRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center' },
-  progressConnector: {
-    width: 32,
-    marginHorizontal: 2,
-    borderTopWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: '#C9D2DC',
-  },
-  progressConnectorComplete: { borderStyle: 'solid', borderColor: theme.colors.border },
-  progressDot: { width: 20, height: 20, borderRadius: 10, borderWidth: 1, borderColor: '#C9D2DC', backgroundColor: theme.colors.surface },
-  progressDotActive: { borderColor: theme.colors.border, backgroundColor: '#BDEAFF' },
-  eyebrow: { color: theme.colors.accent, fontWeight: theme.typography.weights.bold, letterSpacing: 0.7, textAlign: 'center', fontSize: 12 },
-  introBlock: { alignItems: 'center', gap: 2 },
-  mainTitle: { textAlign: 'center', fontSize: 24, lineHeight: 32, fontWeight: theme.typography.weights.bold },
-  centerText: { textAlign: 'center' },
-  promptCard: { borderRadius: theme.radii.md, boxShadow: `4px 5px 0px ${theme.colors.shadow}` },
-  promptEnglishRow: { flexDirection: 'row', alignItems: 'flex-start', gap: theme.spacing.sm },
-  inlinePlayButton: { marginTop: 2, width: 30, height: 30, borderRadius: 15, backgroundColor: '#86C8FF', alignItems: 'center', justifyContent: 'center' },
-  promptEnglish: { flex: 1, fontSize: 20, lineHeight: 28, fontWeight: theme.typography.weights.bold },
-  promptThai: { marginLeft: 38, color: '#777F88' },
-  tipBox: { marginTop: theme.spacing.sm, padding: theme.spacing.sm, borderRadius: theme.radii.sm, backgroundColor: '#EDFFD1', flexDirection: 'row', alignItems: 'flex-start', gap: theme.spacing.sm },
-  tipTextBlock: { flex: 1, gap: 2 },
-  exampleBlock: { marginTop: theme.spacing.sm, borderTopWidth: 1, borderTopColor: '#DDE3E9', paddingTop: theme.spacing.sm, gap: theme.spacing.sm },
-  exampleToggle: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
-  exampleAnswer: { padding: theme.spacing.sm, borderRadius: theme.radii.sm, backgroundColor: theme.colors.accentSurface, gap: 2 },
-  translationPrompt: { textAlign: 'center', fontSize: 28, lineHeight: 40, fontWeight: theme.typography.weights.bold },
-  translationDirection: { alignSelf: 'center', marginTop: theme.spacing.md, flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm, paddingHorizontal: theme.spacing.md, paddingVertical: theme.spacing.sm, borderRadius: theme.radii.xl, backgroundColor: '#EDFFD1' },
-  centeredBlock: { alignItems: 'center', paddingTop: theme.spacing.lg },
-  completedQuestion: { width: '100%', paddingVertical: theme.spacing.lg },
-  completedQuestionLabel: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.spacing.sm },
-  recordButton: { width: 104, height: 104, borderRadius: 52, backgroundColor: theme.colors.accent, borderWidth: 9, borderColor: '#A9D8FF', alignItems: 'center', justifyContent: 'center' },
-  stopButton: { backgroundColor: theme.colors.primary, borderColor: '#FFC0C0' },
-  recordingStatus: { color: theme.colors.primary, fontWeight: theme.typography.weights.bold },
-  sampleText: { color: theme.colors.accent, textDecorationLine: 'underline', padding: theme.spacing.sm },
-  reviewBlock: { width: '100%', paddingTop: theme.spacing.md },
-  stateTitle: { textAlign: 'center', fontSize: 24, lineHeight: 32, fontWeight: theme.typography.weights.bold },
-  playbackButton: { minHeight: 50, borderWidth: 1, borderColor: '#C9D2DC', borderRadius: theme.radii.md, backgroundColor: theme.colors.surface, flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm, paddingHorizontal: theme.spacing.md },
-  playbackButtonDisabled: { opacity: 0.45 },
-  playbackIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: theme.colors.accent, alignItems: 'center', justifyContent: 'center' },
-  playbackLabel: { flex: 1, fontWeight: theme.typography.weights.semibold },
-  submitError: { color: theme.colors.primary, textAlign: 'center' },
   fullState: { flex: 1, maxWidth: 520, width: '100%', alignSelf: 'center', alignItems: 'center', justifyContent: 'center', gap: theme.spacing.lg, paddingHorizontal: theme.spacing.xl, paddingBottom: 80 },
-  successIcon: { width: 96, height: 96, borderRadius: 48, backgroundColor: theme.colors.success, alignItems: 'center', justifyContent: 'center' },
-  playbackList: { width: '100%', gap: theme.spacing.sm },
-  wideButton: { width: '100%' },
-  feedbackState: { paddingTop: theme.spacing.md },
-  feedbackHeading: { alignItems: 'center', gap: theme.spacing.sm },
-  feedbackStatus: { color: theme.colors.accent, fontWeight: theme.typography.weights.bold, textTransform: 'uppercase' },
-  feedbackCard: { backgroundColor: theme.colors.surface },
-  detailLabel: { fontWeight: theme.typography.weights.bold, letterSpacing: 0.4 },
-  assessmentSentence: { fontSize: 20, lineHeight: 30 },
-  assessmentProblemWord: { color: theme.colors.error, fontWeight: theme.typography.weights.bold, textDecorationLine: 'underline' },
-  issueList: { gap: theme.spacing.sm, padding: theme.spacing.sm, borderRadius: theme.radii.sm, backgroundColor: '#FFF8D8' },
-  issueRow: { flexDirection: 'row', alignItems: 'flex-start', gap: theme.spacing.sm },
-  issueBullet: { color: theme.colors.error, fontWeight: theme.typography.weights.bold, lineHeight: 24 },
-  issueText: { flex: 1, gap: 2 },
-  divider: { height: 1, backgroundColor: '#DDE3E9', marginVertical: theme.spacing.xs },
   errorActions: { padding: theme.spacing.lg },
 });

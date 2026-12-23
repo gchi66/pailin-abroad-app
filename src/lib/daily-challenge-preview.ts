@@ -23,6 +23,7 @@ export function previewItem(position: number): DailyChallengeItem {
   if (position === 2) return {
     id: 'preview-2', position, type: 'grammar', exercise_type: 'multiple_choice',
     display_type: 'CHOOSE THE ANSWER', display_type_th: 'เลือกคำตอบที่ถูกต้อง',
+    show_prompt: true,
     prompt: 'Choose the correct words to complete the sentence.', prompt_th: 'เลือกคำที่ถูกต้องเพื่อเติมประโยคให้สมบูรณ์',
     content: { text: '_____ keys.', options: [
       { label: 'A', text: 'This is' }, { label: 'B', text: 'These are' }, { label: 'C', text: 'These is' },

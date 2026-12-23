@@ -25,6 +25,7 @@ export type DailyChallengeGrammarItem = {
   display_type_th?: string | null;
   prompt: string;
   prompt_th?: string | null;
+  show_prompt?: boolean;
   prompt_images?: { image_key: string; url: string; alt_text?: string }[];
   content: { audio_key?: string | null; text?: string; stem?: string; options?: DailyChallengeOption[]; blanks?: { id?: string; min_len?: number }[]; image_url?: string | null; [key: string]: unknown };
   content_th?: { text?: string; stem?: string; options?: DailyChallengeOption[] };
