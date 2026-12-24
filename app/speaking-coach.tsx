@@ -1,3 +1,4 @@
+import { SpeakingBanner, SpeakingMicrophone, speakingStyles } from '@/src/components/speaking/SpeakingExerciseUI';
 import { useAppSession } from '@/src/context/app-session-context';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Asset } from 'expo-asset';
@@ -38,6 +39,7 @@ import {
 import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
 import { fetchAppLessonProgressDetail } from '@/src/api/app-lesson-progress';
 import { upsertLessonCompletion } from '@/src/api/user';
+import { speakingPracticeQuestions, speakingPracticeScore, speakingQuestionIndex } from '@/src/lib/speaking-practice';
 import { hasCompletedRequiredPractice } from '@/src/lib/app-lesson-progress';
 import { bumpLessonLibraryProgressRefreshToken } from '@/src/lib/lesson-library-selection';
 import {
@@ -56,26 +58,19 @@ import { posthog } from '@/src/config/posthog';
 import { useUiLanguage } from '@/src/context/ui-language-context';
 import { theme } from '@/src/theme/theme';
 import conversationPracticeImage from '@/assets/images/speaking-coach/conversation-practice.png';
-import correctFeedbackSound from '@/assets/audio/correct-sound-effect.mp3';
-import incorrectFeedbackSound from '@/assets/audio/wrong-sound-effect.mp3';
 import celebrateWhiteImage from '@/assets/images/speaking-coach/celebrate-white.png';
 import lightBulbImage from '@/assets/images/speaking-coach/light-bulb.png';
 import microphoneWhiteImage from '@/assets/images/speaking-coach/mic-white.png';
-import pailinCantHearImage from '@/assets/images/speaking-coach/speaking-practice-cant-understand.webp';
-import pailinDoTheTaskImage from '@/assets/images/speaking-coach/speaking-practice-pailin.webp';
+import pailinTryAgainImage from '@/assets/images/speaking-coach/speaking-practice-try-again.webp';
 import pailinGoodJobImage from '@/assets/images/speaking-coach/speaking-practice-good-job.webp';
 import pailinTimeToSpeakImage from '@/assets/images/speaking-coach/pailin-time-to-speak.webp';
-import pailinTryAgainImage from '@/assets/images/speaking-coach/speaking-practice-try-again.webp';
 import pronunciationPracticeImage from '@/assets/images/speaking-coach/pronunciation-practice.png';
 import thaiToEnglishImage from '@/assets/images/speaking-coach/thai-to-english.png';
 import {
   SpeakingCoachLesson,
   SpeakingCoachLessonSummary,
-  SpeakingCoachPracticeSet,
-  SpeakingCoachQuestion,
   SpeakingCoachSession,
   SpeakingEvaluation,
-  SpeakingEvaluationStatus,
   SpeakingPracticeType,
 } from '@/src/types/speaking-coach';
 
@@ -85,11 +80,6 @@ type RecordedAnswer = {
   uri: string;
   file: { name: string; mimeType: string };
   submissionId: string;
-};
-
-type ActiveQuestion = {
-  practiceSet: SpeakingCoachPracticeSet;
-  question: SpeakingCoachQuestion;
 };
 
 type RecorderDiagnostic = {
@@ -186,26 +176,13 @@ const lessonOptionLabel = (lessonExternalId: string) => {
 const isReleasedAudioObjectError = (error: unknown) =>
   error instanceof Error && error.message.includes('NativeSharedObjectNotFoundException');
 
-const switchAudioSession = async (allowsRecording: boolean, playsInSilentMode = true) => {
+const switchToPlayback = async () => {
   // Simulator and iOS hardware can retain the previous input/output route when
   // changing categories on an active session. Deactivate before changing modes.
   await setIsAudioActiveAsync(false);
-  await setAudioModeAsync({ allowsRecording, playsInSilentMode });
+  await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
   await setIsAudioActiveAsync(true);
 };
-
-function RecordingButtonEmphasis() {
-  return (
-    <View style={styles.recordingButtonEmphasis}>
-      <View pointerEvents="none" style={[styles.recordingEmphasisRay, styles.recordingEmphasisLeftTop]} />
-      <View pointerEvents="none" style={[styles.recordingEmphasisRay, styles.recordingEmphasisLeftMiddle]} />
-      <View pointerEvents="none" style={[styles.recordingEmphasisRay, styles.recordingEmphasisLeftBottom]} />
-      <View pointerEvents="none" style={[styles.recordingEmphasisRay, styles.recordingEmphasisRightTop]} />
-      <View pointerEvents="none" style={[styles.recordingEmphasisRay, styles.recordingEmphasisRightMiddle]} />
-      <View pointerEvents="none" style={[styles.recordingEmphasisRay, styles.recordingEmphasisRightBottom]} />
-    </View>
-  );
-}
 
 function PracticeProgress({ position, total }: { position: number; total: number }) {
   return (
@@ -308,10 +285,9 @@ function SpeakingCoachTestScreen() {
   const submitting = useRef(false);
   const [skipPending, setSkipPending] = useState(false);
   const [showExample, setShowExample] = useState(false);
-  const [completedPracticeSetId, setCompletedPracticeSetId] = useState<number | null>(null);
+  const [showScore, setShowScore] = useState(false);
   const [locallyCorrectQuestionIds, setLocallyCorrectQuestionIds] = useState<number[]>([]);
   const [advancePending, setAdvancePending] = useState(false);
-  const fullLessonPromiseRef = useRef<Promise<SpeakingCoachLesson> | null>(null);
   const questionPresentedAtRef = useRef(0);
   const promptPlayedForQuestionRef = useRef(false);
   const recordingOrdinalRef = useRef(0);
@@ -350,31 +326,8 @@ function SpeakingCoachTestScreen() {
   );
   const lessonSelectionDisabled = preparing || loading || phase === 'recording' || phase === 'evaluating';
 
-  const questions = useMemo<ActiveQuestion[]>(
-    () =>
-      lesson?.practice_sets.flatMap((practiceSet) =>
-        practiceSet.questions.map((question) => ({ practiceSet, question }))
-      ) ?? [],
-    [lesson]
-  );
+  const questions = useMemo(() => lesson ? speakingPracticeQuestions(lesson) : [], [lesson]);
   const activeQuestion = questions[questionIndex] ?? null;
-  const welcomePracticeTypes = useMemo<[SpeakingPracticeType, SpeakingPracticeType]>(() => {
-    const orderedPracticeSets = [...(lesson?.practice_sets ?? [])].sort(
-      (left, right) => left.position - right.position
-    );
-    const pronunciationSet = orderedPracticeSets.find(
-      (practiceSet) => practiceSet.practice_type === 'pronunciation'
-    );
-    const conversationSet = orderedPracticeSets.find(
-      (practiceSet) => practiceSet.practice_type === 'open'
-    );
-    const translationSet = orderedPracticeSets.find(
-      (practiceSet) => practiceSet.practice_type === 'translation'
-    );
-    const followUpSet = conversationSet ?? translationSet;
-
-    return [pronunciationSet?.practice_type ?? 'pronunciation', followUpSet?.practice_type ?? 'open'];
-  }, [lesson]);
   const promptAudioUrl = activeQuestion?.question.prompt_audio_url ?? null;
   // This screen owns AVAudioSession transitions explicitly. Without this flag,
   // pausing either player schedules Expo's delayed session deactivation, which
@@ -392,14 +345,6 @@ function SpeakingCoachTestScreen() {
     keepAudioSessionActive: true,
   });
   const recordingPlayerStatus = useAudioPlayerStatus(recordingPlayer);
-  const correctFeedbackPlayer = useAudioPlayer(correctFeedbackSound, {
-    downloadFirst: true,
-    keepAudioSessionActive: true,
-  });
-  const incorrectFeedbackPlayer = useAudioPlayer(incorrectFeedbackSound, {
-    downloadFirst: true,
-    keepAudioSessionActive: true,
-  });
   const recorderRef = useRef(recorder);
 
   useEffect(() => { recorderRef.current = recorder; }, [recorder]);
@@ -474,7 +419,7 @@ function SpeakingCoachTestScreen() {
               console.warn('[speaking-capture-cleanup] Could not stop recorder', error);
             }
           } finally {
-            await switchAudioSession(false).catch(() => {});
+            await switchToPlayback().catch(() => {});
             captureStage.current = 'idle';
             setPhase('prompt');
           }
@@ -541,18 +486,16 @@ function SpeakingCoachTestScreen() {
     setPreviousAttemptId(null);
     setFailedRecording(null);
 
-    setCompletedPracticeSetId(null);
+    setShowScore(false);
     setLocallyCorrectQuestionIds([]);
-    fullLessonPromiseRef.current = null;
 
     void Promise.all([
       fetchSpeakingCoachLesson(lessonId, {
-        firstSetOnly: lessonMode,
         includeTestAnswers: !guidedMode,
       }),
       createOrResumeSpeakingSession(lessonId),
     ])
-      .then(async ([firstLesson, nextSession]) => {
+      .then(([nextLesson, nextSession]) => {
         if (!cancelled) {
           posthog.capture('speaking_session_opened', {
             lesson_external_id: lessonId,
@@ -560,34 +503,13 @@ function SpeakingCoachTestScreen() {
             lesson_mode: lessonMode,
             guided_mode: guidedMode,
           });
-          const fullLessonPromise = lessonMode
-            ? fetchSpeakingCoachLesson(lessonId, { includeTestAnswers: false })
-            : null;
-          fullLessonPromiseRef.current = fullLessonPromise;
-          let nextLesson = firstLesson;
-          const firstQuestionIds = new Set(firstLesson.practice_sets.flatMap((set) => set.questions.map((question) => question.id)));
-          if (fullLessonPromise && nextSession.current_question_id !== null && !firstQuestionIds.has(nextSession.current_question_id)) {
-            nextLesson = await fullLessonPromise;
-            if (cancelled) return;
-          }
-          const nextQuestions = nextLesson.practice_sets.flatMap((practiceSet) =>
-            practiceSet.questions.map((question) => ({ practiceSet, question }))
-          );
-          const resumedIndex = nextQuestions.findIndex(
-            ({ question }) => question.id === nextSession.current_question_id
-          );
+          const resumedIndex = speakingQuestionIndex(speakingPracticeQuestions(nextLesson), nextSession);
           setLesson(nextLesson);
+          setShowScore(nextSession.current_question_id === null);
           setSession(nextSession);
-          setQuestionIndex(resumedIndex >= 0 ? resumedIndex : 0);
+          setQuestionIndex(resumedIndex ?? 0);
           setInstructionalAttemptNumber(nextSession.instructional_attempt_number);
           setPreviousAttemptId(nextSession.previous_attempt_id);
-          if (fullLessonPromise && nextLesson === firstLesson) {
-            void fullLessonPromise.then((fullLesson) => {
-              if (!cancelled) setLesson(fullLesson);
-            }).catch(() => {
-              // The next-set action retries if the background request failed.
-            });
-          }
         }
       })
       .catch((error) => {
@@ -607,8 +529,6 @@ function SpeakingCoachTestScreen() {
   const resetQuestion = () => {
     promptPlayer.pause();
     recordingPlayer.pause();
-    correctFeedbackPlayer.pause();
-    incorrectFeedbackPlayer.pause();
     setPhase('prompt');
     setRecordedUri(null);
 
@@ -620,25 +540,22 @@ function SpeakingCoachTestScreen() {
 
   };
 
-  const goToQuestion = (nextIndex: number) => {
-    resetQuestion();
-    setCompletedPracticeSetId(null);
-    setQuestionIndex(Math.max(0, Math.min(nextIndex, questions.length - 1)));
-  };
-
-  const goNext = () => {
-    if (!activeQuestion || !session) return;
-    const nextIndex = session.current_question_id === null
-      ? -1
-      : questions.findIndex(({ question }) => question.id === session.current_question_id);
-    const nextQuestion = nextIndex >= 0 ? questions[nextIndex] : null;
-    if (!nextQuestion || nextQuestion.practiceSet.id !== activeQuestion.practiceSet.id) {
-      promptPlayer.pause();
-      recordingPlayer.pause();
-      setCompletedPracticeSetId(activeQuestion.practiceSet.id);
+  const advanceSpeakingPractice = (nextSession: SpeakingCoachSession) => {
+    let nextIndex: number | null;
+    try {
+      nextIndex = speakingQuestionIndex(questions, nextSession);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Unable to advance speaking practice.');
       return;
     }
-    goToQuestion(nextIndex);
+    resetQuestion();
+    if (nextIndex === null) {
+      setShowScore(true);
+      return;
+    }
+    setQuestionIndex(nextIndex);
+    setInstructionalAttemptNumber(nextSession.instructional_attempt_number);
+    setPreviousAttemptId(nextSession.previous_attempt_id);
   };
 
   const finishLessonFromSpeaking = async () => {
@@ -704,58 +621,13 @@ function SpeakingCoachTestScreen() {
     }
   };
 
-  const continueAfterSet = async () => {
-    if (!session || completedPracticeSetId === null || advancePending) return;
-    const nextIndex = session.current_question_id === null
-      ? -1
-      : questions.findIndex(({ question }) => question.id === session.current_question_id);
-    if (nextIndex >= 0) {
-      goToQuestion(nextIndex);
-      return;
-    }
-    if (session.current_question_id !== null && lessonMode) {
-      setAdvancePending(true);
-      setLoading(true);
-      try {
-        let fullLesson: SpeakingCoachLesson;
-        try {
-          fullLesson = await (fullLessonPromiseRef.current ?? fetchSpeakingCoachLesson(lessonId, { includeTestAnswers: false }));
-        } catch {
-          fullLessonPromiseRef.current = null;
-          fullLesson = await fetchSpeakingCoachLesson(lessonId, { includeTestAnswers: false });
-        }
-        const fullQuestions = fullLesson.practice_sets.flatMap((practiceSet) =>
-          practiceSet.questions.map((question) => ({ practiceSet, question }))
-        );
-        const fullIndex = fullQuestions.findIndex(({ question }) => question.id === session.current_question_id);
-        if (fullIndex < 0) throw new Error('The next speaking set could not be found.');
-        setLesson(fullLesson);
-        resetQuestion();
-        setCompletedPracticeSetId(null);
-        setQuestionIndex(fullIndex);
-      } catch (error) {
-        fullLessonPromiseRef.current = null;
-        Alert.alert('Could not load the next set', error instanceof Error ? error.message : 'Please try again.');
-      } finally {
-        setLoading(false);
-        setAdvancePending(false);
-      }
-      return;
-    }
-    if (lessonMode) {
-      await finishLessonFromSpeaking();
-      return;
-    }
-    router.back();
-  };
-
   const skipCurrentQuestion = async () => {
     if (!session || !activeQuestion || skipPending) return;
     setSkipPending(true);
     try {
       if (phase === 'recording') {
         await recorder.stop();
-        await switchAudioSession(false);
+        await switchToPlayback();
       }
       const nextSession = await skipSpeakingCoachQuestion(session.id, activeQuestion.question.id);
       posthog.capture('speaking_question_skipped', {
@@ -765,16 +637,7 @@ function SpeakingCoachTestScreen() {
         practice_type: activeQuestion.practiceSet.practice_type,
       });
       setSession(nextSession);
-      resetQuestion();
-      const nextIndex = questions.findIndex(
-        ({ question }) => question.id === nextSession.current_question_id
-      );
-      const nextQuestion = nextIndex >= 0 ? questions[nextIndex] : null;
-      if (!nextQuestion || nextQuestion.practiceSet.id !== activeQuestion.practiceSet.id) {
-        setCompletedPracticeSetId(activeQuestion.practiceSet.id);
-        return;
-      }
-      setQuestionIndex(nextIndex >= 0 ? nextIndex : Math.min(questionIndex + 1, questions.length - 1));
+      advanceSpeakingPractice(nextSession);
     } catch (error) {
       Alert.alert(
         'Could not skip question',
@@ -795,13 +658,10 @@ function SpeakingCoachTestScreen() {
         source: 'retest',
       });
       resetQuestion();
-      setCompletedPracticeSetId(null);
+      setShowScore(false);
       setLocallyCorrectQuestionIds([]);
       setSession(nextSession);
-      const freshQuestionIndex = questions.findIndex(
-        ({ question }) => question.id === nextSession.current_question_id
-      );
-      setQuestionIndex(freshQuestionIndex >= 0 ? freshQuestionIndex : 0);
+      setQuestionIndex(speakingQuestionIndex(questions, nextSession) ?? 0);
     } catch (error) {
       Alert.alert(
         'Could not restart test session',
@@ -812,32 +672,14 @@ function SpeakingCoachTestScreen() {
     }
   };
 
-  const startFromWelcome = async () => {
-    try {
-      setLoading(true);
-      const nextSession = await createOrResumeSpeakingSession(lessonId, { forceNew: true });
-      posthog.capture('speaking_session_started', {
-        lesson_external_id: lessonId,
-        session_id: nextSession.id,
-        source: 'welcome',
-      });
-      resetQuestion();
-      setCompletedPracticeSetId(null);
-      setLocallyCorrectQuestionIds([]);
-      setSession(nextSession);
-      const firstQuestionIndex = questions.findIndex(
-        ({ question: candidateQuestion }) => candidateQuestion.id === nextSession.current_question_id
-      );
-      setQuestionIndex(firstQuestionIndex >= 0 ? firstQuestionIndex : 0);
-      setShowWelcome(false);
-    } catch (error) {
-      Alert.alert(
-        'Could not start speaking practice',
-        error instanceof Error ? error.message : 'Please try again.'
-      );
-    } finally {
-      setLoading(false);
-    }
+  const startFromWelcome = () => {
+    if (!session) return;
+    posthog.capture('speaking_session_started', {
+      lesson_external_id: lessonId,
+      session_id: session.id,
+      source: 'welcome',
+    });
+    setShowWelcome(false);
   };
 
   const togglePromptAudio = async () => {
@@ -846,7 +688,7 @@ function SpeakingCoachTestScreen() {
       promptPlayer.pause();
       return;
     }
-    await switchAudioSession(false);
+    await switchToPlayback();
     const isAtEnd =
       promptPlayerStatus.didJustFinish ||
       (promptPlayerStatus.duration > 0 &&
@@ -863,33 +705,13 @@ function SpeakingCoachTestScreen() {
       return;
     }
     if (!recordedUri) return;
-    await switchAudioSession(false);
+    await switchToPlayback();
     const isAtEnd =
       recordingPlayerStatus.didJustFinish ||
       (recordingPlayerStatus.duration > 0 &&
         recordingPlayerStatus.currentTime >= recordingPlayerStatus.duration - 0.05);
     if (isAtEnd) await recordingPlayer.seekTo(0);
     recordingPlayer.play();
-  };
-
-  const playEvaluationSound = async (status: SpeakingEvaluationStatus) => {
-    if (status === 'unclear_audio') return;
-    const player = status === 'pass' ? correctFeedbackPlayer : incorrectFeedbackPlayer;
-    try {
-      const loadStartedAt = Date.now();
-      while (!player.isLoaded && Date.now() - loadStartedAt < 1500) {
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      }
-      if (!player.isLoaded) {
-        console.warn('[Speaking Coach] Feedback sound did not finish loading', { status });
-        return;
-      }
-      player.volume = 1;
-      await player.seekTo(0);
-      player.play();
-    } catch (error) {
-      console.warn('[Speaking Coach] Could not play feedback sound', error);
-    }
   };
 
   const startRecording = async () => {
@@ -923,11 +745,16 @@ function SpeakingCoachTestScreen() {
 
       setFailedRecording(null);
       const audioSessionStarted = Date.now();
-      await switchAudioSession(true);
+      // Expo's iOS recorder activates the audio session during preparation.
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
+        interruptionMode: 'doNotMix',
+      });
       trace.audioSessionMs = Date.now() - audioSessionStarted;
       trace.statusAfterAudioSession = recorderDiagnostic();
       if (!micHeld.current || !screenFocusedRef.current) {
-        await switchAudioSession(false);
+        await switchToPlayback();
         return;
       }
       // Passing the options forces iOS to create a fresh AVAudioRecorder and
@@ -939,7 +766,7 @@ function SpeakingCoachTestScreen() {
       trace.statusAfterPrepare = recorderDiagnostic();
       if (!micHeld.current || !screenFocusedRef.current) {
         await recorder.stop();
-        await switchAudioSession(false);
+        await switchToPlayback();
         return;
       }
       recorder.record();
@@ -958,8 +785,11 @@ function SpeakingCoachTestScreen() {
         total_start_ms: Date.now() - requestedAt,
         error_message: error instanceof Error ? error.message.slice(0, 300) : 'unknown',
       });
-      await switchAudioSession(false).catch(() => {});
-      Alert.alert('Could not record', error instanceof Error ? error.message : 'Please try again.');
+      await switchToPlayback().catch(() => {});
+      Alert.alert(
+        tr('Could not record', 'บันทึกเสียงไม่ได้'),
+        tr('Hold the microphone button and try again.', 'กดปุ่มไมโครโฟนค้างไว้แล้วลองอีกครั้ง')
+      );
     } finally {
       if (captureStage.current === 'starting') captureStage.current = 'idle';
       setPreparing(false);
@@ -984,7 +814,7 @@ function SpeakingCoachTestScreen() {
       const stopMs = Date.now() - stopRequestedAt;
       const statusAfterStop = recorderDiagnostic();
       const playbackSessionStarted = Date.now();
-      await switchAudioSession(false);
+      await switchToPlayback();
       const playbackAudioSessionMs = Date.now() - playbackSessionStarted;
       const uri = recorder.uri ?? recorder.getStatus().url;
       captureDiagnostic('stopped', trace, {
@@ -1008,7 +838,7 @@ function SpeakingCoachTestScreen() {
         error_message: error instanceof Error ? error.message.slice(0, 300) : 'unknown',
       });
       Alert.alert('Could not finish recording', error instanceof Error ? error.message : 'Please try again.');
-      await switchAudioSession(false).catch(() => {});
+      await switchToPlayback().catch(() => {});
       setPhase('prompt');
     } finally {
       captureStage.current = 'idle';
@@ -1023,7 +853,7 @@ function SpeakingCoachTestScreen() {
       const sample = Asset.fromURI(sampleUrl);
       await sample.downloadAsync();
       if (!sample.localUri) throw new Error('The sample audio could not be downloaded.');
-      await switchAudioSession(false);
+      await switchToPlayback();
       if (screenFocusedRef.current) await submitRecording({
         uri: sample.localUri,
         file: { name: 'speaking-simulator-sample.mp3', mimeType: 'audio/mpeg' },
@@ -1045,10 +875,6 @@ function SpeakingCoachTestScreen() {
     setFailedRecording(null);
     const evaluationStarted = Date.now();
     try {
-      // Configure the session before the network request so the transition has
-      // settled by the time feedback playback starts. Feedback effects should
-      // follow the device's silent switch rather than playing while muted.
-      await switchAudioSession(false, false);
       const response = await evaluateSpeakingRecording({
         uri: answer.uri,
         fileName: answer.file.name,
@@ -1103,7 +929,6 @@ function SpeakingCoachTestScreen() {
         setPreviousAttemptId(response.attempt.id);
       }
       setPhase(nextEvaluation.status === 'pass' ? 'correct' : 'feedback');
-      void playEvaluationSound(nextEvaluation.status);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to evaluate this recording.';
       setFailedRecording(answer);
@@ -1257,7 +1082,7 @@ function SpeakingCoachTestScreen() {
 
   const renderGuidedHeader = () => {
     const progress = !showWelcome && (
-      <PracticeProgress position={completedPracticeSetId !== null ? activeQuestion.practiceSet.question_count : activeQuestion.question.position} total={activeQuestion.practiceSet.question_count} />
+      <PracticeProgress position={showScore ? questions.length : questionIndex + 1} total={questions.length} />
     );
     return (
       <View style={styles.guidedHeader}>
@@ -1307,8 +1132,9 @@ function SpeakingCoachTestScreen() {
           </View>
 
           <View style={styles.welcomePracticeTimeline}>
-            <WelcomePracticeCard step={1} practiceType={welcomePracticeTypes[0]} language={screenLanguage} />
-            <WelcomePracticeCard step={2} practiceType={welcomePracticeTypes[1]} language={screenLanguage} />
+            {lesson?.practice_sets.map((set, index) => (
+              <WelcomePracticeCard key={set.id} step={index + 1} practiceType={set.practice_type} language={screenLanguage} />
+            ))}
           </View>
 
           <View style={styles.welcomeActions}>
@@ -1321,7 +1147,7 @@ function SpeakingCoachTestScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={tr('Start speaking', 'เริ่มฝึกพูด')}
-              onPress={() => void startFromWelcome()}
+              onPress={startFromWelcome}
               style={({ pressed }) => [styles.welcomeStartButton, pressed ? styles.welcomeStartButtonPressed : null]}
             >
               <Image source={microphoneWhiteImage} contentFit="contain" style={styles.welcomeStartIcon} />
@@ -1372,8 +1198,6 @@ function SpeakingCoachTestScreen() {
       : open ? tip || tr('Answer in English.', 'ตอบเป็นภาษาอังกฤษ')
       : translation ? tr('Tell me how you’d say this in English.', 'พูดประโยคนี้เป็นภาษาอังกฤษ')
       : tr('Try to match my pronunciation.', 'ลองออกเสียงตามไพลิน');
-    const accent = unclear ? '#FFCF36' : correct ? '#B9E671' : graded ? '#FD6969' : practiceColors.checkButton;
-    const micLabel = recording ? tr('Release to finish', 'ปล่อยเพื่อจบการบันทึก') : tr('Hold to speak', 'กดค้างเพื่อพูด');
 
     const playback = (learner: boolean, label?: string) => (
       <Pressable
@@ -1394,27 +1218,22 @@ function SpeakingCoachTestScreen() {
     const primaryAction = () => {
       if (unclearAudioLimitReached) router.back();
       else if (retry) setPhase('prompt');
-      else goNext();
+      else advanceSpeakingPractice(session);
     };
 
     return (
       <View style={styles.speakingExperience}>
         <ScrollView style={styles.pronunciationScroll} contentContainerStyle={styles.exerciseContent} showsVerticalScrollIndicator={false}>
-          {!guidedMode && <PracticeProgress position={question.position} total={practiceSet.question_count} />}
-          <View style={[styles.banner, { boxShadow: `4px 4px 0px ${accent}, 4px 4px 0px 1.5px ${practiceColors.text}` }]}>
-            <View style={styles.bannerCopy}>
-              <AppText language={screenLanguage} style={styles.bannerTitle}>{title}</AppText>
-              <AppText language={screenLanguage} style={styles.bannerDetail}>{detail}</AppText>
-            </View>
-            <Image source={unclear ? pailinCantHearImage : correct ? pailinGoodJobImage : graded ? pailinTryAgainImage : pailinDoTheTaskImage} contentFit="contain" contentPosition="bottom" style={styles.bannerImage} />
-          </View>
-          <View style={[styles.promptArea, graded && styles.gradedPromptArea]}>
+          {!guidedMode && <PracticeProgress position={questionIndex + 1} total={questions.length} />}
+          <SpeakingBanner language={screenLanguage} title={title} detail={detail}
+            outcome={unclear ? 'unclear' : correct ? 'correct' : graded ? 'incorrect' : 'prompt'} />
+          <View style={[styles.promptArea, open && styles.openPromptArea, graded && styles.gradedPromptArea]}>
             {open && question.prompt_audio_url && playback(false)}
             <AppText language={translation ? 'th' : 'en'} style={styles.promptTitle}>{translation ? question.prompt_th : question.prompt_en}</AppText>
             {!translation && question.prompt_th && <AppText language="th" style={styles.promptTranslation}>{question.prompt_th}</AppText>}
             <View style={styles.inlineRow}>
               {!open && question.prompt_audio_url && (!translation || graded) && playback(false, graded ? tr('Pailin', 'ไพลิน') : undefined)}
-              {graded && recordedUri && playback(true, open ? tr('Your answer', 'คำตอบของคุณ') : tr('You', 'คุณ'))}
+              {graded && recordedUri && playback(true, tr('You', 'คุณ'))}
             </View>
             {open && !graded && example?.en && (
               <>
@@ -1431,19 +1250,8 @@ function SpeakingCoachTestScreen() {
           </View>
         </ScrollView>
         <View style={[styles.speakingFooter, { paddingBottom: Math.max(10, insets.bottom + 6) }]}>
-          {canRecord && <View style={styles.micArea}>
-            <View style={styles.bubble}>
-              {recording && <View style={styles.recordingDot} />}
-              <AppText language={screenLanguage} style={styles.controlLabel}>{micLabel}</AppText>
-              <View style={styles.bubbleTail} />
-            </View>
-            <View style={styles.micFrame}>
-              {!recording && <RecordingButtonEmphasis />}
-              <Pressable motionDisabled accessibilityRole="button" accessibilityLabel={micLabel} disabled={skipPending} onPressIn={startRecording} onPressOut={stopRecording} style={[styles.mic, recording && styles.activeMic]}>
-                <MaterialIcons name="mic" size={60} color={recording ? practiceColors.text : '#FFF'} />
-              </Pressable>
-            </View>
-          </View>}
+          {canRecord && <SpeakingMicrophone language={screenLanguage} recording={recording} disabled={skipPending}
+            onPressIn={startRecording} onPressOut={stopRecording} />}
           {__DEV__ && !guidedMode && canRecord && !busy && question.prompt_audio_url && (
             <Button title="Use sample audio (Simulator)" variant="outline" onPress={loadSampleRecording} />
           )}
@@ -1461,22 +1269,8 @@ function SpeakingCoachTestScreen() {
     );
   };
 
-  const renderSetCompletion = () => {
-    const completedSet = lesson?.practice_sets.find(({ id }) => id === completedPracticeSetId);
-    if (!completedSet) return null;
-
-    const questionIds = new Set(completedSet.questions.map(({ id }) => id));
-    const correctIds = new Set([
-      ...(session.correct_question_ids ?? []),
-      ...locallyCorrectQuestionIds,
-    ]);
-    const correctCount = [...questionIds].filter((questionId) => correctIds.has(questionId)).length;
-    const nextQuestionIndex = session.current_question_id === null
-      ? -1
-      : questions.findIndex(({ question }) => question.id === session.current_question_id);
-    const hasNextSet = session.current_question_id !== null
-      && !questionIds.has(session.current_question_id)
-      && (nextQuestionIndex < 0 || questions[nextQuestionIndex].practiceSet.id !== completedSet.id);
+  const renderScore = () => {
+    const { correct, total, lowScore } = speakingPracticeScore(questions, session, locallyCorrectQuestionIds);
     return (
       <ScrollView
         style={styles.setCompletionScroll}
@@ -1487,45 +1281,33 @@ function SpeakingCoachTestScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.completionHero}>
-          <AppText language={screenLanguage} style={styles.promptTitle}>{tr('Wow, nice work!', 'เก่งมาก!')}</AppText>
-          <Image source={pailinGoodJobImage} contentFit="contain" style={styles.completionImage} />
+          <AppText language={screenLanguage} style={styles.promptTitle}>{lowScore ? tr('Nice try!', 'พยายามได้ดีมาก!') : tr('Wow, nice work!', 'เก่งมาก!')}</AppText>
+          <Image source={lowScore ? pailinTryAgainImage : pailinGoodJobImage} contentFit="contain" style={styles.completionImage} />
           <View style={styles.completionScore}>
-            <AppText language={screenLanguage} style={styles.promptTitle}>{correctCount} / {completedSet.question_count} {tr('correct', 'ถูกต้อง')}</AppText>
+            <AppText language={screenLanguage} style={styles.promptTitle}>{correct} / {total} {tr('correct', 'ถูกต้อง')}</AppText>
           </View>
         </View>
 
         <Pressable
           accessibilityRole="button"
           disabled={advancePending}
-          onPress={() => void continueAfterSet()}
+          onPress={lessonMode ? finishLessonFromSpeaking : () => router.back()}
           style={({ pressed }) => [
             styles.setCompletionButton,
-            lessonMode && hasNextSet ? styles.lessonNextSectionButton : null,
-            lessonMode && !hasNextSet
-              ? styles.lessonFinishButton
-              : null,
-            pressed
-              ? lessonMode && hasNextSet
-                ? styles.lessonNextSectionButtonPressed
-                : styles.welcomeStartButtonPressed
-              : null,
+            lessonMode && styles.lessonFinishButton,
+            pressed && styles.welcomeStartButtonPressed,
           ]}
         >
           <AppText
             variant="caption"
-            style={[
-              styles.setCompletionButtonLabel,
-              lessonMode && hasNextSet ? styles.lessonNextSectionButtonLabel : null,
-            ]}>
-            {hasNextSet
-              ? tr(guidedMode ? 'NEXT SECTION' : 'NEXT SET', guidedMode ? 'ส่วนถัดไป' : 'ชุดถัดไป')
-              : lessonMode
+            style={styles.setCompletionButtonLabel}>
+            {lessonMode
                 ? tr('FINISH LESSON', 'จบบทเรียน')
                 : resourceMode
                   ? tr('BACK TO SPEAKING PRACTICE', 'กลับไปฝึกพูด')
                   : tr('FINISH LESSON!', 'จบบทเรียน!')}
           </AppText>
-          {!hasNextSet && (!guidedMode || lessonMode) ? (
+          {(!guidedMode || lessonMode) ? (
             <Image source={celebrateWhiteImage} contentFit="contain" style={styles.setCompletionButtonIcon} />
           ) : null}
         </Pressable>
@@ -1538,8 +1320,8 @@ function SpeakingCoachTestScreen() {
       <Stack.Screen options={{ headerShown: false }} />
       {guidedMode ? renderGuidedHeader() : renderLessonControls()}
 
-      {completedPracticeSetId !== null ? (
-        renderSetCompletion()
+      {showScore ? (
+        renderScore()
       ) : phase === 'evaluating' ? (
         <View style={styles.fullState}><SpeakingCoachLoader /></View>
       ) : phase === 'evaluation_error' && failedRecording ? (
@@ -1559,32 +1341,8 @@ const styles = StyleSheet.create({
   headerRow: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   headerTitle: { fontSize: 18, fontWeight: '700' },
   progressTrack: { flexGrow: 1, height: 10, maxHeight: 10, borderWidth: 1.5, borderColor: practiceColors.text, borderRadius: 8, backgroundColor: 'white', overflow: 'hidden' },
-  progressFill: { height: '100%', borderRadius: 6, backgroundColor: practiceColors.checkButton },
-  exerciseContent: { flexGrow: 1, width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: 18, paddingVertical: 16, gap: 12 },
-  banner: { minHeight: 86, flexDirection: 'row', alignItems: 'center', backgroundColor: 'white', borderRadius: 10, borderWidth: 1.5, borderColor: practiceColors.text, marginRight: 4 },
-  bannerCopy: { flex: 1, paddingLeft: 18, paddingVertical: 12, gap: 3 },
-  bannerTitle: { fontSize: 21, lineHeight: 28, fontWeight: '700' },
-  bannerDetail: { fontSize: 13, lineHeight: 19, color: '#636363', fontWeight: '600' },
-  bannerImage: { width: 84, height: 78, alignSelf: 'flex-end', marginHorizontal: 6 },
-  gradedPromptArea: { paddingBottom: 110 },
-  promptArea: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: 18, gap: 12 },
-  promptTitle: { fontWeight: '700', fontSize: 29, lineHeight: 39, textAlign: 'center' },
-  promptTranslation: { color: '#666', fontWeight: '600', textAlign: 'center' },
-  inlineRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  audioCircle: { ...practiceNeoShadowStyle, backgroundColor: 'white', width: 48, height: 48, borderRadius: 24, justifyContent: 'center', alignItems: 'center' },
-  audioPill: { ...practiceNeoShadowStyle, boxShadow: '3px 3px 0px #FFCF36, 3px 3px 0px 1.5px #1E1E1E', flexDirection: 'row', gap: 6, backgroundColor: 'white', borderRadius: 24, minHeight: 42, paddingHorizontal: 16, alignItems: 'center' },
-  controlLabel: { fontSize: 14, fontWeight: '600', textAlign: 'center' },
-  textLink: { fontSize: 13, color: practiceColors.checkButton, fontWeight: '600', textAlign: 'center' },
-  exampleCopy: { alignItems: 'center', gap: 3 },
-  speakingFooter: { width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: 16, gap: 10 },
-  skipSlot: { minHeight: 18, justifyContent: 'center' },
-  micArea: { alignItems: 'center', paddingBottom: 12 },
-  bubble: { flexDirection: 'row', gap: 7, minWidth: 164, minHeight: 34, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 3, borderWidth: 2, borderColor: practiceColors.text, borderRadius: 11, backgroundColor: 'white', zIndex: 1 },
-  bubbleTail: { position: 'absolute', bottom: -7, alignSelf: 'center', width: 12, height: 12, transform: [{ rotate: '45deg' }], borderRightWidth: 2, borderBottomWidth: 2, borderColor: practiceColors.text, backgroundColor: 'white' },
-  recordingDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#FD6969' },
-  micFrame: { height: 138, justifyContent: 'center', alignItems: 'center', width: 220 },
-  mic: { ...practiceNeoShadowStyle, width: 106, height: 106, borderRadius: 53, alignItems: 'center', justifyContent: 'center', backgroundColor: practiceColors.checkButton },
-  activeMic: { backgroundColor: '#BCECFF', boxShadow: '0px 0px 0px 8px #D2F2FF, 0px 0px 0px 16px #E3F7FF' },
+  progressFill: { position: 'absolute', top: 0, bottom: 0, left: 0, backgroundColor: practiceColors.checkButton },
+  ...speakingStyles,
   completionHero: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', gap: 8 },
   completionImage: { width: 142, height: 142 },
   completionScore: { ...practiceNeoShadowStyle, backgroundColor: 'white', borderRadius: 40, paddingHorizontal: 28, paddingVertical: 8, marginTop: -10, boxShadow: '5px 6px 0px #BCECFF, 5px 6px 0px 1.5px #1E1E1E' },
@@ -1730,29 +1488,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.spacing.lg,
     boxShadow: '4px 4px 0px #14213B',
   },
-  lessonNextSectionButton: {
-    width: 'auto',
-    alignSelf: 'stretch',
-    marginHorizontal: -18,
-    marginBottom: 20,
-    minHeight: 44,
-    borderWidth: 1.5,
-    borderColor: theme.colors.border,
-    borderRadius: 24,
-    backgroundColor: '#2563EB',
-    gap: 0,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    boxShadow: '2px 2px 0px #1E1E1E',
-  },
-  lessonNextSectionButtonPressed: {
-    opacity: 0.9,
-  },
-  lessonNextSectionButtonLabel: {
-    fontSize: 13,
-    lineHeight: 16,
-    fontWeight: theme.typography.weights.semibold,
-  },
   lessonFinishButton: {
     borderWidth: 1.5,
     borderColor: theme.colors.border,
@@ -1764,49 +1499,6 @@ const styles = StyleSheet.create({
   setCompletionButtonIcon: { width: 16, height: 16 },
   speakingExperience: { flex: 1 },
   pronunciationScroll: { flex: 1 },
-  recordingButtonEmphasis: {
-    width: 214,
-    height: 90,
-    position: 'absolute',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  recordingEmphasisRay: {
-    position: 'absolute',
-    width: 28,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: '#FFCA24',
-  },
-  recordingEmphasisLeftTop: { left: 13, top: 18, transform: [{ rotate: '28deg' }] },
-  recordingEmphasisLeftMiddle: { left: 5, top: 42 },
-  recordingEmphasisLeftBottom: { left: 13, bottom: 18, transform: [{ rotate: '-28deg' }] },
-  recordingEmphasisRightTop: { right: 13, top: 18, transform: [{ rotate: '-28deg' }] },
-  recordingEmphasisRightMiddle: { right: 5, top: 42 },
-  recordingEmphasisRightBottom: { right: 13, bottom: 18, transform: [{ rotate: '28deg' }] },
-  conversationResultButton: {
-    ...practiceNeoShadowStyle,
-    width: '100%',
-    minHeight: 44,
-    borderWidth: 1.5,
-    borderColor: practiceColors.text,
-    borderRadius: 24,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  conversationResultButtonLabel: {
-    color: practiceColors.text,
-    ...theme.typography.buttonLabel,
-  },
-  conversationResultSkipButton: { alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 2 },
-  conversationResultSkipLabel: {
-    color: '#5E5E5E',
-    fontSize: 10,
-    lineHeight: 14,
-    textDecorationLine: 'underline',
-  },
   topBar: { minHeight: 64, paddingHorizontal: theme.spacing.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   screenTitleBlock: { gap: 1 },
   screenEyebrow: { color: theme.colors.accent, fontWeight: theme.typography.weights.bold, letterSpacing: 0.5 },

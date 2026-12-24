@@ -53,34 +53,6 @@ test('a failed playback operation does not block later recording or playback', a
   assert.equal(ran, true);
 });
 
-test('stopping answer feedback drains activation and prevents a late sound', async () => {
-  const activation = deferred();
-  let played = 0;
-  let paused = 0;
-  const { useAnswerFeedbackSound } = load('src/hooks/use-answer-feedback-sound.ts', name => {
-    if (name === 'react') return { useMemo: fn => fn(), useCallback: fn => fn, useEffect() {} };
-    if (name === 'expo-audio') return { useAudioPlayer: () => ({
-      isLoaded: true, pause: () => { paused += 1; }, play: () => { played += 1; }, seekTo: async () => {},
-    }) };
-    if (name.endsWith('/SpeakingCoachLoader')) return { SpeakingCoachLoader: function SpeakingCoachLoader() {} };
-    if (name.endsWith('/audio-playback-gate')) return { createAudioPlaybackGate };
-    if (name.endsWith('/audio-session')) return { activatePlaybackAudioSession: () => activation.promise };
-    return {};
-  });
-  const sound = useAnswerFeedbackSound();
-  const playing = sound(true);
-  await tick();
-  let ready = false;
-  const stopped = sound.stop().then(() => { ready = true; });
-  await tick();
-  assert.equal(ready, false);
-  assert.equal(paused, 2);
-  activation.resolve();
-  await Promise.all([playing, stopped]);
-  assert.equal(ready, true);
-  assert.equal(played, 0);
-});
-
 // Exercise the screen's actual handlers with native audio mocked. Hardware
 // activation itself still needs a physical iPhone check.
 function speaking({ loadPrompt = async () => true, permission = true, beforeRecord = async () => {}, prepare = async () => {}, playback = async () => {}, simulated = false, onSubmit = async () => {}, onRetry = () => {}, answer = null, attemptNumber = 1 } = {}) {
@@ -129,6 +101,7 @@ function speaking({ loadPrompt = async () => true, permission = true, beforeReco
       setAudioModeAsync: async mode => { assert.equal(mode.allowsRecording, true); calls.push('mode'); },
       setIsAudioActiveAsync: async () => { throw new Error('Redundant manual activation'); },
     };
+    if (name.endsWith('/SpeakingExerciseUI')) return { speakingStyles: {}, SpeakingMicrophone: function SpeakingMicrophone() {} };
     if (name.endsWith('/SpeakingCoachLoader')) return { SpeakingCoachLoader: function SpeakingCoachLoader() {} };
     if (name.endsWith('/audio-playback-gate')) return { createAudioPlaybackGate };
     if (name.endsWith('/audio-session')) return { activatePlaybackAudioSession: async () => { calls.push('playback-mode'); await playback(); } };
@@ -156,11 +129,11 @@ function speaking({ loadPrompt = async () => true, permission = true, beforeReco
   }
   return { calls, alerts, state, appState, playerOptions, render, unmount: () => cleanups.forEach(fn => fn?.()),
     node: label => find(tree, label),
-    start: () => find(tree, 'Start recording').props.onPress(),
+    start: () => find(tree, 'SpeakingMicrophone').props.onPressIn(),
     retry: () => find(tree, 'Record another attempt').props.onPress(),
     play: () => find(tree, "Play Pailin's question").props.onPress(),
-    stop: () => find(tree, 'PulsingRecordingControl').props.onPress(),
-    submit: () => find(tree, 'PracticeAnswerFooter').props.onPrimary(),
+    stop: () => find(tree, 'SpeakingMicrophone').props.onPressOut(),
+    submit: () => find(tree, 'RETRY SUBMISSION').props.onPress(),
     playRecording: () => find(tree, 'Play your recording').props.onPress(),
   };
 }
@@ -218,30 +191,47 @@ test('leaving during startup prevents recording', async () => {
 });
 
 for (const simulated of [false, true]) {
-  test(`${simulated ? 'preview' : 'live'} stop only saves a recording; evaluation requires explicit submission`, async () => {
+  test(`${simulated ? 'preview' : 'live'} release submits the recording once`, async () => {
     const submitted = [];
     const evaluation = deferred();
     const screen = speaking({ simulated, onSubmit: async uri => { submitted.push(uri); await evaluation.promise; } });
     screen.start(); await tick(); screen.render();
     screen.stop(); await tick(); screen.render();
     assert.equal(screen.state.includes('review'), true);
-    assert.equal(submitted.length, 0);
-    screen.playRecording(); await tick();
-    assert.equal(screen.calls.includes('play'), true);
-    screen.submit(); screen.submit(); await tick();
+    screen.stop(); await tick();
     assert.deepEqual(submitted, ['file:///recording.wav']);
     evaluation.resolve(); await tick();
   });
 }
 
-test('submission uses the same footer label and evaluation loader as Speaking Coach', () => {
+test('release during preparation cancels the hold without submitting', async () => {
+  const preparation = deferred();
+  const submitted = [];
+  const screen = speaking({ prepare: () => preparation.promise, onSubmit: uri => submitted.push(uri) });
+  screen.start(); await tick();
+  screen.stop(); preparation.resolve(); await tick();
+  assert.equal(screen.calls.includes('record'), false);
+  assert.equal(screen.calls.includes('stop'), true);
+  assert.deepEqual(submitted, []);
+});
+
+test('submission retry reuses the saved file without another recording', async () => {
+  const files = [];
+  const screen = speaking({ onSubmit: async uri => { files.push(uri); } });
+  screen.start(); await tick();
+  screen.stop(); await tick();
+  screen.render({ error: 'Connection lost' });
+  screen.submit(); await tick();
+  assert.deepEqual(files, ['file:///recording.wav', 'file:///recording.wav']);
+  assert.equal(screen.calls.filter(call => call === 'record').length, 1);
+});
+
+test('evaluation replaces the microphone with the speaking loader', () => {
   const screen = speaking();
-  const footer = screen.node('PracticeAnswerFooter');
-  assert.equal(footer.props.labels.check, 'SUBMIT ANSWER');
-  assert.equal(footer.props.disabled, true);
+  assert.ok(screen.node('SpeakingMicrophone'));
   screen.render({ evaluating: true });
   assert.ok(screen.node('SpeakingCoachLoader'));
-  assert.equal(screen.node('PracticeAnswerFooter'), undefined);
+  assert.equal(screen.node('SpeakingMicrophone'), undefined);
 });
 
 test('retry feedback starts a second recording instead of continuing to the next question', async () => {
@@ -253,6 +243,9 @@ test('retry feedback starts a second recording instead of continuing to the next
   screen.retry(); await tick();
   assert.equal(retries, 1);
   assert.equal(continued, 0);
+  assert.equal(screen.calls.includes('record'), false);
+  screen.render({ answer: null });
+  screen.start(); await tick();
   assert.equal(screen.calls.filter(value => value === 'record').length, 1);
 });
 

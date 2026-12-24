@@ -1,13 +1,14 @@
 import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { useAudioPlayer } from 'expo-audio';
+import { Image } from 'expo-image';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useRef, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 
-import lessonCompleteSound from '@/assets/audio/lesson-complete-sound-effect.mp3';
+import lessonFinishedBackground from '@/assets/images/lesson-headers/lesson-finished-background.webp';
+import lessonFinishedPailin from '@/assets/images/lesson-headers/lesson-finished-pailin.webp';
 import type { LessonListItem } from '@/src/types/lesson';
 import { AppText } from '@/src/components/ui/AppText';
 import { useAppSession } from '@/src/context/app-session-context';
@@ -17,7 +18,6 @@ import { upsertLessonCompletion } from '@/src/api/user';
 import { markGuestLessonCompleted } from '@/src/lib/guest-lesson-completion';
 import { freeLibraryIds } from '@/src/lib/library-pathway';
 import { bumpLessonLibraryProgressRefreshToken } from '@/src/lib/lesson-library-selection';
-import { activatePlaybackAudioSession } from '@/src/lib/audio-session';
 
 const LESSON_STAGE_ORDER = ['Beginner', 'Intermediate', 'Advanced', 'Expert'] as const;
 
@@ -68,6 +68,7 @@ export function LessonCompletePreviewScreen() {
   }>();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const bannerHeight = Math.min(width * 0.88, 420);
   const { hasAccount, hasMembership, isGuestMode } = useAppSession();
   const { uiLanguage } = useUiLanguage();
   const lessonNumber = typeof params.lesson === 'string' && params.lesson.trim() ? params.lesson : '5.2';
@@ -77,10 +78,6 @@ export function LessonCompletePreviewScreen() {
   const [completedLesson, setCompletedLesson] = useState<LessonListItem | null>(null);
   const [isNavigating, setIsNavigating] = useState(false);
   const completionSavePromiseRef = useRef<Promise<void> | null>(null);
-  const completionSoundPlayer = useAudioPlayer(lessonCompleteSound, {
-    downloadFirst: true,
-    keepAudioSessionActive: true,
-  });
   const topic = lessonLanguage === 'th'
     ? completedLesson?.focus_short_th || completedLesson?.focus_th || completedLesson?.focus_short || completedLesson?.focus
     : completedLesson?.focus_short || completedLesson?.focus;
@@ -124,40 +121,6 @@ export function LessonCompletePreviewScreen() {
         );
       });
     }, [ensureLessonCompleted])
-  );
-
-  useFocusEffect(
-    useCallback(() => {
-      let isActive = true;
-
-      const playCompletionSound = async () => {
-        try {
-          await activatePlaybackAudioSession();
-          const loadStartedAt = Date.now();
-          while (isActive && !completionSoundPlayer.isLoaded && Date.now() - loadStartedAt < 1500) {
-            await new Promise((resolve) => setTimeout(resolve, 25));
-          }
-          if (!isActive || !completionSoundPlayer.isLoaded) {
-            return;
-          }
-          completionSoundPlayer.volume = 1;
-          await completionSoundPlayer.seekTo(0);
-          if (isActive) {
-            completionSoundPlayer.play();
-          }
-        } catch (error) {
-          console.warn('[lesson-complete] Could not play completion sound', error);
-        }
-      };
-
-      void playCompletionSound();
-
-      return () => {
-        isActive = false;
-        // useAudioPlayer owns the native player's teardown. Calling pause here
-        // can race that teardown during a route replacement on iOS.
-      };
-    }, [completionSoundPlayer])
   );
 
   const showPreviewNotice = () => Alert.alert(copy.previewTitle, copy.previewBody);
@@ -238,7 +201,10 @@ export function LessonCompletePreviewScreen() {
       <Stack.Screen options={{ headerShown: false }} />
       <StatusBar style="dark" />
       <ScrollView bounces={false} contentContainerStyle={styles.canvas} showsVerticalScrollIndicator={false}>
-        <View accessibilityRole="image" accessibilityLabel={lessonLanguage === 'th' ? 'ภาพฉลองการเรียนจบ' : 'Lesson completion illustration'} style={[styles.banner, { height: Math.min(width * 0.88, 420) }]} />
+        <View accessibilityRole="image" accessibilityLabel={lessonLanguage === 'th' ? 'ภาพฉลองการเรียนจบ' : 'Lesson completion illustration'} style={[styles.banner, { height: bannerHeight }]}>
+          <Image source={lessonFinishedBackground} contentFit="cover" contentPosition="bottom" style={StyleSheet.absoluteFill} />
+          <Image source={lessonFinishedPailin} contentFit="contain" style={[styles.pailin, { height: bannerHeight * 2.1, top: -bannerHeight * 0.09 }]} />
+        </View>
         <Pressable motionDisabled accessibilityRole="button" accessibilityLabel={copy.close} hitSlop={8} onPress={() => void closeCompletion()} style={styles.closeButton}>
           <MaterialIcons name="close" size={25} color="#232629" />
         </Pressable>
@@ -274,8 +240,9 @@ export function LessonCompletePreviewScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#FFFFFF' },
-  canvas: { flexGrow: 1, backgroundColor: '#B79BE5' },
-  banner: { width: '100%', flexShrink: 0, backgroundColor: '#B79BE5' },
+  canvas: { flexGrow: 1, backgroundColor: '#C8EBFC' },
+  pailin: { position: 'absolute', alignSelf: 'center', aspectRatio: 720 / 1346 },
+  banner: { width: '100%', flexShrink: 0, overflow: 'hidden', backgroundColor: '#C8EBFC' },
   closeButton: { position: 'absolute', top: 12, right: 16, zIndex: 2, width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   // Overlap the banner by the full corner radius so artwork remains visible behind both curves.
   panel: { flexGrow: 1, marginTop: -24, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#FFFFFF', paddingTop: 36 },

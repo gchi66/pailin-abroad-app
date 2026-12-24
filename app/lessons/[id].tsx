@@ -113,7 +113,6 @@ import { bumpLessonLibraryProgressRefreshToken, setLessonLibrarySelection } from
 import { getGuestCompletedLessonIds, markGuestLessonCompleted, unmarkGuestLessonCompleted } from '@/src/lib/guest-lesson-completion';
 import { savePendingLessonReturn } from '@/src/lib/pending-lesson-return';
 import { getPhraseDisplayLabels } from '@/src/lib/phrase-display-labels';
-import { useAnswerFeedbackSound } from '@/src/hooks/use-answer-feedback-sound';
 import {
   getLessonContentLanguage,
   hydrateLessonContentLanguage,
@@ -3937,7 +3936,6 @@ export default function LessonDetailShellScreen() {
   const insets = useSafeAreaInsets();
   const menuOverlayBottomInset = APP_TAB_BAR_HEIGHT + insets.bottom;
   const uiCopy = useMemo(() => getLessonDetailCopy(uiLanguage), [uiLanguage]);
-  const playAnswerFeedbackSound = useAnswerFeedbackSound();
 
   const [lesson, setLesson] = useState<ResolvedLessonPayload | null>(null);
   const [coverLesson, setCoverLesson] = useState<LessonListItem | null>(null);
@@ -7069,7 +7067,6 @@ export default function LessonDetailShellScreen() {
     setLockedComprehensionQuestions(nextLocked);
     setComprehensionFirstAttemptResults(nextFirstAttempts);
     setComprehensionError('');
-    void playAnswerFeedbackSound(isCorrect);
     void saveAnswerStateForUnit(buildComprehensionAnswerStateUnitKey(), {
       selected: selectedAnswers,
       checked: nextChecked,
@@ -7086,7 +7083,6 @@ export default function LessonDetailShellScreen() {
     currentComprehensionSelections,
     lockedComprehensionQuestions,
     markLessonAnswerStateInteracted,
-    playAnswerFeedbackSound,
     saveAnswerStateForUnit,
     selectedAnswers,
   ]);
@@ -7585,9 +7581,6 @@ export default function LessonDetailShellScreen() {
     setPracticeErrorByExercise((previous) => ({ ...previous, [exercise.id]: '' }));
     setCheckingPracticeExercises((previous) => ({ ...previous, [exercise.id]: true }));
     try {
-      const targetResults = targetItems.map((item) =>
-        areChoiceSetsEqual(practiceSelections[`${exercise.id}:${item.key}`] ?? [], item.answerLetters)
-      );
       await saveAnswerStateForUnit(
         buildExerciseAnswerStateUnitKey(exercise.id),
         buildMultipleChoiceAnswerStatePayload(exercise)
@@ -7614,9 +7607,6 @@ export default function LessonDetailShellScreen() {
       if (completesExercise) {
         setCheckedPracticeExercises((previous) => ({ ...previous, [exercise.id]: true }));
         void writeProgressUnit('exercise', buildAppExerciseKey(exercise.id), getCurrentProgressParentKey());
-      }
-      if (targetResults.length > 0) {
-        void playAnswerFeedbackSound(targetResults.every(Boolean));
       }
     } finally {
       setCheckingPracticeExercises((previous) => ({ ...previous, [exercise.id]: false }));
@@ -7916,10 +7906,6 @@ export default function LessonDetailShellScreen() {
           }
         })
       );
-      const completedEvaluations = Object.values(nextEvaluationByItemKey).filter((evaluation) => !evaluation.error);
-      if (completedEvaluations.length > 0) {
-        void playAnswerFeedbackSound(completedEvaluations.every((evaluation) => evaluation.correct === true));
-      }
       const answerPayload =
         exercise.kind === 'fill_blank'
           ? {
@@ -12139,7 +12125,6 @@ const mergeAdjacentPracticeRowTokens = (
 
     setPracticeEvaluations((previous) => ({ ...previous, [itemStateKey]: evaluation }));
     setCheckedPracticeItems((previous) => ({ ...previous, [itemStateKey]: true }));
-    void playAnswerFeedbackSound(isCorrect);
     const completesExercise = exercise.sourceItems
       .filter((question) => !question.isExample)
       .every((question) =>

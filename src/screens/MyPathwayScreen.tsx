@@ -26,6 +26,7 @@ import { ResponsivePageShell } from '@/src/components/ui/ResponsivePageShell';
 import { FLOATING_TAB_BAR_PAGE_BOTTOM_PADDING } from '@/src/components/navigation/layout';
 import { UnlockArtwork } from '@/src/components/lesson/UnlockArtwork';
 import { ResourceUnlockCard } from '@/src/components/resources/ResourceUnlockCard';
+import { PathwayDailyActivity } from '@/src/components/pathway/PathwayDailyActivity';
 import { PaidPathwaySections } from '@/src/components/pathway/PaidPathwaySections';
 import { useAppSession } from '@/src/context/app-session-context';
 import { useDebutPromoCampaign } from '@/src/context/debut-promo-campaign-context';
@@ -650,14 +651,42 @@ export function MyPathwayScreen({ deferLoadingState = false, onReady }: MyPathwa
                 </View>
               </Stack>
 
-              {hasAccount && !hasMembership ? (
-                <Card style={styles.dailyChallengeCard}>
-                  <AppText language={uiLanguage} variant="title" style={styles.dailyChallengeTitle}>Daily Challenge ⚡</AppText>
-                  <AppText language={uiLanguage} variant="body" style={styles.dailyChallengeBody}>
-                    {uiLanguage === 'th' ? 'ฝึกภาษาอังกฤษ 5 ข้อทุกวัน เพื่อพัฒนาทักษะและสร้างสตรีคของคุณ' : 'Five English questions to sharpen your skills and build your streak.'}
-                  </AppText>
-                  <Button language={uiLanguage} title={uiLanguage === 'th' ? 'เปิด DAILY CHALLENGE →' : 'OPEN DAILY CHALLENGE →'} onPress={() => router.push('/daily-challenge-open')} style={styles.dailyChallengeButton} />
+              {!hasMembership && !showGuestUi ? (
+                <Card style={styles.upgradeCard}>
+                  {!freeCourseComplete ? (
+                    <View style={styles.upgradeMain}>
+                      <UnlockArtwork
+                        accentColor="#FF57A3"
+                        keyholeColor="#FFFFFF"
+                        showBackdrop={false}
+                        style={styles.upgradeArtwork}
+                      />
+                      <View style={styles.upgradeCopy}>
+                        <AppText language={uiLanguage} variant="title" style={[styles.bannerTitle, uiLanguage === 'th' ? { fontFamily: theme.typography.fontFaces.th.bold } : null]}>
+                          {MEMBERSHIP_PROMOTION.enabled ? promotionCopy.eyebrow : copy.upgradeTitle}
+                        </AppText>
+                        <AppText language={uiLanguage} variant="muted" style={styles.upgradeBody}>
+                          {MEMBERSHIP_PROMOTION.enabled ? promotionCopy.compactBody : copy.upgradeBody(freePathway.totalCount)}
+                        </AppText>
+                        <Button
+                          language={uiLanguage}
+                          title={copy.upgradeCta}
+                          onPress={handleUpgrade}
+                          style={styles.upgradeButton}
+                          textStyle={[styles.smallCtaText, styles.upgradeButtonText]}
+                        />
+                      </View>
+                    </View>
+                  ) : null}
+                  <Pressable accessibilityRole="link" onPress={() => router.push('/(tabs)/lessons/free-library')}
+                    style={[styles.libraryTouch, !freeCourseComplete ? styles.libraryDivider : null]}>
+                    <AppText language={uiLanguage} variant="caption" style={styles.libraryLink}>{copy.browseFreeLibrary}</AppText>
+                  </Pressable>
                 </Card>
+              ) : null}
+
+              {hasAccount ? (
+                <PathwayDailyActivity language={uiLanguage} initialStreak={stats?.daily_streak ?? 0} />
               ) : null}
 
               {hasMembership ? (
@@ -669,7 +698,6 @@ export function MyPathwayScreen({ deferLoadingState = false, onReady }: MyPathwa
                   levelCompleted={progressContext.levelCompletedCount}
                   levelTotal={progressContext.levelTotalCount}
                   levelLessonIds={levelLessonIds}
-                  initialStreak={stats?.daily_streak ?? 0}
                 />
               ) : showGuestUi ? (
                 <View style={styles.guestProgressWrap}>
@@ -739,40 +767,6 @@ export function MyPathwayScreen({ deferLoadingState = false, onReady }: MyPathwa
                   </View>
                 </Pressable>
               </Stack> : null}
-
-              {!hasMembership && !showGuestUi ? (
-                <Card style={styles.upgradeCard}>
-                  {!freeCourseComplete ? (
-                    <View style={styles.upgradeMain}>
-                      <UnlockArtwork
-                        accentColor="#FF57A3"
-                        keyholeColor="#FFFFFF"
-                        showBackdrop={false}
-                        style={styles.upgradeArtwork}
-                      />
-                      <View style={styles.upgradeCopy}>
-                        <AppText language={uiLanguage} variant="title" style={[styles.bannerTitle, uiLanguage === 'th' ? { fontFamily: theme.typography.fontFaces.th.bold } : null]}>
-                          {MEMBERSHIP_PROMOTION.enabled ? promotionCopy.eyebrow : copy.upgradeTitle}
-                        </AppText>
-                        <AppText language={uiLanguage} variant="muted" style={styles.upgradeBody}>
-                          {MEMBERSHIP_PROMOTION.enabled ? promotionCopy.compactBody : copy.upgradeBody(freePathway.totalCount)}
-                        </AppText>
-                        <Button
-                          language={uiLanguage}
-                          title={copy.upgradeCta}
-                          onPress={handleUpgrade}
-                          style={styles.upgradeButton}
-                          textStyle={[styles.smallCtaText, styles.upgradeButtonText]}
-                        />
-                      </View>
-                    </View>
-                  ) : null}
-                  <Pressable accessibilityRole="link" onPress={() => router.push('/(tabs)/lessons/free-library')}
-                    style={[styles.libraryTouch, !freeCourseComplete ? styles.libraryDivider : null]}>
-                    <AppText language={uiLanguage} variant="caption" style={styles.libraryLink}>{copy.browseFreeLibrary}</AppText>
-                  </Pressable>
-                </Card>
-              ) : null}
             </Stack>
           </View>
 
@@ -785,10 +779,6 @@ export function MyPathwayScreen({ deferLoadingState = false, onReady }: MyPathwa
 }
 
 const styles = StyleSheet.create({
-  dailyChallengeCard: { backgroundColor: '#E2F7FF', padding: 20, gap: 12 },
-  dailyChallengeTitle: { fontSize: 24, lineHeight: 32, fontWeight: '700' },
-  dailyChallengeBody: { fontSize: 14, lineHeight: 22 },
-  dailyChallengeButton: { backgroundColor: '#2860E8', borderRadius: 28 },
   loadingBackground: {
     flex: 1,
     backgroundColor: theme.colors.background,

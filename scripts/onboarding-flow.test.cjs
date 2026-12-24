@@ -47,3 +47,39 @@ test('saved avatar paths and legacy URLs retain their mapping', () => {
   assert.equal(resolveAvatarSource('/images/characters/avatar_1.png'), resolveAvatarSource('/images/characters/avatar1_blue_circle.webp'));
   assert.equal(resolveAvatarSource('https://www.pailinabroad.com/images/characters/avatar9_blue_circle.webp'), resolveAvatarSource('/images/characters/avatar9_blue_circle.webp'));
 });
+
+test('password and avatar saves keep the same account flow mounted during session loading', () => {
+  const source = readFileSync(join(__dirname, '../app/onboarding/index.tsx'), 'utf8');
+  let session = { user: { id: 'first' }, profile: null, isLoading: true };
+  const loading = () => null;
+  const modules = {
+    react: require('react'),
+    'react/jsx-runtime': require('react/jsx-runtime'),
+    'expo-router': {},
+    '@/src/components/ui/PageLoadingState': { PageLoadingState: loading },
+    '@/src/context/app-session-context': { useAppSession: () => session },
+    '@/src/screens/OnboardingScreen': {},
+    '@/src/screens/PreOnboardingScreen': {},
+  };
+  const context = { exports: {}, require: name => modules[name] };
+  runInNewContext(ts.transpileModule(source, {
+    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS },
+    fileName: 'route.tsx',
+  }).outputText, context);
+  const route = context.exports.default;
+  assert.equal(route().type, loading);
+
+  session = { ...session, profile: { id: 'first' }, isLoading: false };
+  const initial = route();
+  assert.notEqual(initial.type, loading);
+  session = { ...session, user: { id: 'first' }, isLoading: true };
+  assert.equal(route().type, initial.type);
+  assert.equal(route().key, initial.key);
+
+  session = { ...session, user: { id: 'second' } };
+  assert.equal(route().type, loading);
+  session = { ...session, profile: { id: 'second' }, isLoading: false };
+  assert.notEqual(route().key, initial.key);
+  session = { ...session, user: null };
+  assert.equal(route().type, loading);
+});

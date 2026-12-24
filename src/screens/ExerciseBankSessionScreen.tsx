@@ -43,7 +43,6 @@ import { ResourcePageHeader } from '@/src/components/resources/ResourcePageHeade
 import { useAppSession } from '@/src/context/app-session-context';
 import { useUiLanguage } from '@/src/context/ui-language-context';
 import { posthog } from '@/src/config/posthog';
-import { useAnswerFeedbackSound } from '@/src/hooks/use-answer-feedback-sound';
 import {
   localizeExerciseBankQuestion,
   localizeExerciseBankTopic,
@@ -457,7 +456,6 @@ export function ExerciseBankSessionScreen() {
   const insets = useSafeAreaInsets();
   const { hasAccount } = useAppSession();
   const { uiLanguage } = useUiLanguage();
-  const playAnswerFeedbackSound = useAnswerFeedbackSound();
   const copy = getCopy(uiLanguage);
   const params = useLocalSearchParams<{ topicId?: string | string[]; setNumber?: string | string[]; returnTo?: string | string[] }>();
   const topicId = getParam(params.topicId);
@@ -652,7 +650,6 @@ export function ExerciseBankSessionScreen() {
         return;
       }
       setResults((current) => ({ ...current, [currentQuestion.id]: result }));
-      void playAnswerFeedbackSound(result.correct);
       if (result.correct) {
         setSetData((current) => current ? {
           ...current,

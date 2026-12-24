@@ -21,7 +21,6 @@ import { Button } from '@/src/components/ui/Button';
 import { LanguageToggle } from '@/src/components/ui/LanguageToggle';
 import { MotionPressable as Pressable } from '@/src/components/ui/MotionPressable';
 import { ResponsivePageShell } from '@/src/components/ui/ResponsivePageShell';
-import { useAnswerFeedbackSound } from '@/src/hooks/use-answer-feedback-sound';
 import { useUiLanguage } from '@/src/context/ui-language-context';
 import { posthog } from '@/src/config/posthog';
 import { DAILY_CHALLENGE_AUDIO_PREVIEW, fetchDailyChallengePreviewAudioUrl } from '@/src/lib/daily-challenge-audio-preview';
@@ -52,7 +51,6 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
   const insets = useSafeAreaInsets();
   const { uiLanguage } = useUiLanguage();
   const th = uiLanguage === 'th';
-  const playAnswerFeedbackSound = useAnswerFeedbackSound();
   const [session, setSession] = useState<DailyChallengeSession | null>(() => preview ? previewSession(previewAudioOnly) : null);
   const [nextSession, setNextSession] = useState<DailyChallengeSession | null>(null);
   const [shownItem, setShownItem] = useState<DailyChallengeItem | null>(() => preview ? (previewAudioOnly ? DAILY_CHALLENGE_AUDIO_PREVIEW : previewItem(1)) : null);
@@ -86,9 +84,6 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
   }, [audio, shownItem, preview, previewRun]);
   const capturedCompletionId = useRef<string | null>(null);
 
-  useEffect(() => {
-    if (typeof answer?.is_correct === 'boolean' && !answer.requires_rewrite && answer.evaluation?.status !== 'unclear_audio') void playAnswerFeedbackSound(answer.is_correct);
-  }, [answer, playAnswerFeedbackSound]);
 
   useEffect(() => {
     if (!preview) posthog.capture('daily_challenge_opened');
@@ -256,7 +251,6 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
     setPreviewNavigating(true);
     try {
       audio.clear();
-      await playAnswerFeedbackSound.stop();
       const value = previewSession();
       setSession(item ? { ...value, current_item: item } : { ...value, status: 'completed', current_item: null, completed_count: 5,
         results: Array.from({ length: 5 }, (_, index) => ({ position: index + 1, is_correct: true })) });
@@ -442,7 +436,6 @@ export function DailyChallengeScreen({ preview = false, previewAudioOnly = false
           <>
             {!previewSpeakingReady ? error ? <Button language={uiLanguage} title={th ? 'ลองอีกครั้ง' : 'RETRY'} onPress={() => void resetPreview(previewSpeaking(shownItem.practice_type))} /> : <View style={{ flex: 1 }}><SpeakingCoachLoader /></View> : <DailyChallengeSpeakingQuestion key={`${shownItem.id}:${speakingRetryKey}:${previewRun}`} item={shownItem} language={uiLanguage} onSubmit={handleSpeakingSubmit} simulated={preview && previewSpeakingOutcome !== 'real'} evaluating={evaluatingSpeaking} attemptNumber={speakingState.attempt} onRetry={() => { setAnswer(null); setSpeakingError(null); }} onCaptureBusyChange={preview ? setPreviewCaptureBusy : undefined} onBeforeRecord={async () => {
               audio.pause();
-              await playAnswerFeedbackSound.stop();
             }} onCannotSpeak={handleReplaceSpeaking} error={speakingError} disabled={busy || Boolean(answer && !answer.requires_retry)} answer={answer} onContinue={handleContinue} bottomInset={insets.bottom} />}
           </>
         ) : shownItem.type === 'grammar' ? (
