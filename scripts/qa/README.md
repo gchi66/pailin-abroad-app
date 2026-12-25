@@ -79,21 +79,26 @@ retries use a new address. Tests never buy membership or post community content.
 Current flows are English after the initial Thai opening. They must be validated on
 the published APK: its labels may differ from the current source.
 
-Only explicit milestone screenshots and a status report are uploaded for three days.
+Milestone screenshots, a status report, and native-app failure screenshots/labels are uploaded for three days.
 CLI output, automatic diagnostics, passwords, and confirmation URLs stay in temporary
 storage and are not uploaded. Screenshots contain only the synthetic account's data.
-There is no failure-screen capture during authentication because browser URLs can
-contain live credentials. Reports attach selected successful milestones and link to
-the full GitHub artifact. A setup failure sends a failure report when Gmail is usable;
-if Gmail itself is broken, use the failed Actions run as the fallback notification.
+Failure screenshots are captured only when the native app is resumed; browser captures
+are omitted because their URLs can contain live credentials. Password fields are
+omitted from text diagnostics, and the generated password/email are redacted. Reports attach selected successful milestones and link to
+the full GitHub artifact. A separate reporting job sends a failure report even if the emulator job times out.
+If Gmail itself is broken, use the failed Actions run as the fallback notification.
 
 ## Before enabling daily execution
 
 - Verify an end-to-end manual run; check browser handoff without forcing Android link
   associations. Confirm restart and password login reach the real profile.
-- Check actual billed runtime/available allowance, then uncomment `schedule` in the
-  workflow (07:23 Bangkok). GitHub schedules are best effort, and require this file on
-  the default branch. This initial version has no independent missed-run alarm.
+- The overnight test targets 03:23 Bangkok (20:23 UTC the previous day), and the
+  separate morning report targets 09:00 Bangkok (02:00 UTC). GitHub schedules are
+  best effort and can be delayed or skipped; exact delivery is not guaranteed.
+  The morning report identifies when today's overnight run is missing or unfinished.
+  The report job itself has no external missed-run alarm. Both workflow files must
+  exist on the default branch. Public-repository schedules can be disabled after
+  60 days without repository activity. Manual test runs send an immediate report.
 - Decide account cleanup/retention and analytics exclusions for the dedicated
   `+qa-` recipients. This initial version does not delete accounts or alter analytics;
   created users remain available for investigation. Audit the unique test users rather

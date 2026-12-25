@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from email import policy
 from email.message import EmailMessage
@@ -115,10 +116,42 @@ def maestro(flow, private_dir, env):
     # CLI reports can contain passwords, confirmation URLs, and auth screen captures.
     # Keep ALL diagnostics private; publish only our explicit milestone screenshots.
     with (private_dir / 'maestro.log').open('ab') as log:
-        subprocess.run(['maestro', 'test', '-e', 'QA_EMAIL=' + env['QA_EMAIL'],
-                        '-e', 'QA_PASSWORD=' + env['QA_PASSWORD'],
-                        '--test-output-dir', str(private_dir / 'results'),
-                        str(flow)], env=env, stdout=log, stderr=log, check=True, timeout=600)
+        try:
+            subprocess.run(['maestro', 'test', '-e', 'QA_EMAIL=' + env['QA_EMAIL'],
+                            '-e', 'QA_PASSWORD=' + env['QA_PASSWORD'],
+                            '--test-output-dir', str(private_dir / 'results'),
+                            str(flow)], env=env, stdout=log, stderr=log, check=True, timeout=600)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            capture_failure(env)
+            raise
+
+
+def capture_failure(env):
+    """Capture only our native app; never publish a browser's authentication URL."""
+    try:
+        activities = subprocess.check_output(['adb', 'shell', 'dumpsys', 'activity', 'activities'], text=True, timeout=15)
+        resumed = [line for line in activities.splitlines() if 'mResumedActivity' in line or 'topResumedActivity' in line]
+        if not any('com.pailinabroad.app/' in line for line in resumed):
+            (RESULTS / 'failure-screen.txt').write_text('Failure occurred outside the native app. Browser capture omitted to protect authentication links.')
+            return
+        screenshot = subprocess.check_output(['adb', 'exec-out', 'screencap', '-p'], timeout=15)
+        (RESULTS / 'failure-native-screen.png').write_bytes(screenshot)
+        subprocess.run(['adb', 'shell', 'uiautomator', 'dump', '/sdcard/qa-window.xml'], capture_output=True, timeout=20, check=True)
+        tree = subprocess.check_output(['adb', 'exec-out', 'cat', '/sdcard/qa-window.xml'], timeout=15)
+        labels = []
+        for node in ET.fromstring(tree).iter('node'):
+            if node.get('password') == 'true':
+                continue
+            for attr in ('text', 'content-desc'):
+                value = node.get(attr, '')
+                if not value or 'http' in value.lower() or 'token=' in value.lower():
+                    continue
+                value = value.replace(env['QA_PASSWORD'], '[password]').replace(env['QA_EMAIL'], '[QA email]')
+                if value not in labels:
+                    labels.append(value)
+        (RESULTS / 'failure-screen.txt').write_text('\n'.join(labels))
+    except Exception:
+        pass  # Diagnostic failure must not hide the original test failure.
 
 
 def run():
@@ -188,7 +221,7 @@ def report():
         message['Subject'] = f'Pailin Android QA: {outcome}'
         message.set_content(body)
         # Attach a small selection; all explicit milestones are in the GitHub artifact.
-        for name in ('03-email-confirmed.png', '07-home.png', '09-profile-after-login.png'):
+        for name in ('03-email-confirmed.png', '07-home.png', '09-profile-after-login.png', 'failure-native-screen.png'):
             path = RESULTS / name
             if path.exists() and path.stat().st_size < 2_000_000:
                 message.add_attachment(path.read_bytes(), maintype='image', subtype='png', filename=name)
