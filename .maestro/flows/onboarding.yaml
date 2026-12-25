@@ -26,7 +26,7 @@ appId: com.pailinabroad.app
 - tapOn:
     text: 'Name or Nickname'
     index: 1
-- inputText: 'QA Daily Tester'
+- inputText: ${QA_DISPLAY_NAME}
 - hideKeyboard
 - tapOn: 'NEXT'
 - tapOn: 'Avatar 2'
@@ -53,7 +53,7 @@ appId: com.pailinabroad.app
     timeout: 90000
 - tapOn: 'More'
 - tapOn: 'My Profile'
-- assertVisible: 'QA Daily Tester'
+- assertVisible: ${QA_DISPLAY_NAME}
 - takeScreenshot: qa-results/08-profile-after-restart
 - scrollUntilVisible:
     element: 'Log Out'
@@ -75,5 +75,5 @@ appId: com.pailinabroad.app
     timeout: 90000
 - tapOn: 'More'
 - tapOn: 'My Profile'
-- assertVisible: 'QA Daily Tester'
+- assertVisible: ${QA_DISPLAY_NAME}
 - takeScreenshot: qa-results/09-profile-after-login

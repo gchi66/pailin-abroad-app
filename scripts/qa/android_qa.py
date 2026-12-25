@@ -126,6 +126,7 @@ def maestro(flow, private_dir, env):
         try:
             subprocess.run(['maestro', 'test', '-e', 'QA_EMAIL=' + env['QA_EMAIL'],
                             '-e', 'QA_PASSWORD=' + env['QA_PASSWORD'],
+                            '-e', 'QA_DISPLAY_NAME=' + env['QA_DISPLAY_NAME'],
                             '--test-output-dir', str(private_dir / 'results'),
                             str(flow)], env=env, stdout=log, stderr=log, check=True, timeout=600)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
@@ -195,7 +196,8 @@ def run():
     run_id = os.environ.get('GITHUB_RUN_ID', str(int(started)))
     attempt = os.environ.get('GITHUB_RUN_ATTEMPT', '1')
     recipient = f'{local}+qa-{run_id}-{attempt}-{secrets.token_hex(3)}@{domain}'
-    env = dict(os.environ, QA_EMAIL=recipient, QA_PASSWORD='Qa9!' + secrets.token_hex(16))
+    env = dict(os.environ, QA_EMAIL=recipient, QA_PASSWORD='Qa9!' + secrets.token_hex(16),
+               QA_DISPLAY_NAME=f'QA Tester {run_id}-{attempt}-{secrets.token_hex(2)}')
     with tempfile.TemporaryDirectory(prefix='android-qa-') as temporary:
         private = Path(temporary)
         save_status('Gmail access', reset=True)
