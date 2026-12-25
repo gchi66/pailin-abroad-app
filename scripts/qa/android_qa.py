@@ -117,32 +117,51 @@ def save_status(stage, passed=False, reset=False):
     completed = previous.get('completed', [])
     if previous.get('stage') and previous['stage'] != stage:
         completed.append(previous['stage'])
-    path.write_text(json.dumps({'stage': stage, 'passed': passed, 'completed': completed}))
+    path.write_text(json.dumps({'stage': stage, 'passed': passed, 'completed': completed,
+                                'warnings': previous.get('warnings', [])}))
     print('QA stage: ' + stage, flush=True)
 
 
-def maestro(flow, private_dir, env):
+def sanitize_diagnostics(text, env):
+    text = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', text)
+    for key, value in env.items():
+        if key.startswith('QA_') and value:
+            text = text.replace(value, '[' + key + ']')
+    text = re.sub(r'https?://\S+', '[URL omitted]', text)
+    return re.sub(r'(access_token|refresh_token|token_hash|token|code)=[^\s&]+',
+                  r'\1=[redacted]', text)
+
+
+def maestro(flow, private_dir, env, timeout=600):
     # CLI reports can contain passwords, confirmation URLs, and auth screen captures.
     # Keep ALL diagnostics private; publish only our explicit milestone screenshots.
+    invocation = private_dir / 'results' / (flow.stem + '-' + secrets.token_hex(3))
     with (private_dir / 'maestro.log').open('wb') as log:
         try:
             subprocess.run(['maestro', 'test', '-e', 'QA_EMAIL=' + env['QA_EMAIL'],
                             '-e', 'QA_PASSWORD=' + env['QA_PASSWORD'],
                             '-e', 'QA_DISPLAY_NAME=' + env['QA_DISPLAY_NAME'],
-                            '--test-output-dir', str(private_dir / 'results'),
-                            str(flow)], env=env, stdout=log, stderr=log, check=True, timeout=600)
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                            '--test-output-dir', str(invocation),
+                            str(flow)], env=env, stdout=log, stderr=log, check=True, timeout=timeout)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             log.flush()
-            details = (private_dir / 'maestro.log').read_text(errors='replace')[-6000:]
-            details = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', details)
-            for key, value in env.items():
-                if key.startswith('QA_') and value:
-                    details = details.replace(value, '[' + key + ']')
-            details = re.sub(r'https?://\S+', '[URL omitted]', details)
-            details = re.sub(r'(access_token|refresh_token|token_hash|token|code)=[^\s&]+', r'\1=[redacted]', details)
+            result = (f'Maestro exit code: {error.returncode}'
+                      if isinstance(error, subprocess.CalledProcessError)
+                      else f'Maestro timed out after {timeout} seconds')
+            print(result, flush=True)
+            details = sanitize_diagnostics((private_dir / 'maestro.log').read_text(errors='replace')[-6000:], env)
+            # Driver logs include full UI hierarchies. Export only error/stack lines,
+            # with credentials and URLs removed, from THIS invocation's latest log.
+            driver_logs = list(invocation.rglob('maestro.log'))
+            if driver_logs and flow.name != 'handoff.yaml':
+                latest = max(driver_logs, key=lambda path: path.stat().st_mtime)
+                lines = latest.read_text(errors='replace').splitlines()
+                errors = [line for line in lines if re.search(
+                    r'\b(ERROR|\w*Exception|Caused by|UNAVAILABLE|DEADLINE_EXCEEDED)\b|^\s+at [\w.$]+\(', line)]
+                details += '\n\nDriver errors:\n' + sanitize_diagnostics('\n'.join(errors)[-12000:], env)
             if flow.name == 'handoff.yaml':
                 details = 'The delivered email link did not complete its browser-to-app handoff. Authentication URL diagnostics are omitted.'
-            (RESULTS / 'failure-details.txt').write_text(details)
+            (RESULTS / 'failure-details.txt').write_text(result + '\n' + details)
             capture_failure(env)
             raise
         finally:
@@ -205,7 +224,21 @@ def run():
         save_status('Gmail access', reset=True)
         token = gmail_token()  # Fail before creating accounts if mailbox access is broken.
         save_status('Android browser first-run setup')
-        maestro(Path('.maestro/flows/browser-setup.yaml'), private, env)
+        try:
+            maestro(Path('.maestro/flows/browser-setup.yaml'), private, env, timeout=180)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            # Only infrastructure setup may retry, before any account is created.
+            # Preserve the first failure and flag recovery in the final report.
+            shutil.copyfile(RESULTS / 'failure-details.txt', RESULTS / 'browser-setup-first-attempt.txt')
+            subprocess.run(['adb', 'shell', 'am', 'force-stop', 'com.android.chrome'],
+                           check=True, timeout=20, capture_output=True)
+            maestro(Path('.maestro/flows/browser-setup.yaml'), private, env, timeout=180)
+            status_path = RESULTS / 'status.json'
+            status = json.loads(status_path.read_text())
+            status['warnings'].append('Chrome first-run setup failed once and recovered on its single retry.')
+            status_path.write_text(json.dumps(status))
+            for name in ('failure-details.txt', 'failure-context.txt', 'failure-screen.txt', 'failure-native-screen.png'):
+                (RESULTS / name).unlink(missing_ok=True)
         save_status('Opening screens and signup')
         maestro(Path('.maestro/flows/signup.yaml'), private, env)
         save_status('Delivered confirmation email')
@@ -233,7 +266,7 @@ def run():
 def diagnostic_bundle(directory):
     """Only package our collected, sanitized outputs; never include APKs or credentials."""
     names = {'status.json', 'production-release.json', 'report.txt',
-             'failure-details.txt', 'failure-context.txt', 'failure-screen.txt',
+             'failure-details.txt', 'failure-context.txt', 'failure-screen.txt', 'browser-setup-first-attempt.txt',
              'failure-native-screen.png', '01-opening.png', '02-email-requested.png',
              '03-email-confirmed.png', '04-avatar.png', '05-free-plan.png',
              '06-account-ready.png', '07-home.png', '08-profile-after-restart.png',
@@ -276,6 +309,8 @@ def report():
             'Failed stages block later steps; a runner failure is not proof of an app bug.\n')
     body += ('All collected, sanitized diagnostics are attached in qa-diagnostics.zip.\n'
              'Passwords, OAuth credentials, live authentication URLs, and APK binaries are excluded.\n')
+    if status.get('warnings'):
+        body += '\nWarnings: ' + '; '.join(status['warnings']) + '\n'
     (RESULTS / 'report.txt').write_text(body)
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:

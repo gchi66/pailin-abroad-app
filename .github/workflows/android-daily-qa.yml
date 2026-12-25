@@ -84,6 +84,8 @@ jobs:
           ram-size: 2048M
           cores: 2
           disable-animations: true
+          # Chrome can fail with Vulkan on hosted emulator GPUs.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -feature -Vulkan
           script: |
             adb shell wm size 720x1280
             adb shell wm density 320
