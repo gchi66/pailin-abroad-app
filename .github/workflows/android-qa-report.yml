@@ -2,6 +2,11 @@ name: Android QA morning report
 
 on:
   workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Optional manual test run ID (blank uses today's overnight run)
+        type: string
+        default: ''
   schedule:
     - cron: '0 2 * * *' # 09:00 Bangkok
 
@@ -19,6 +24,7 @@ jobs:
     timeout-minutes: 5
     env:
       GH_TOKEN: ${{ github.token }}
+      QA_TEST_RUN_ID: ${{ inputs.source_run_id }}
       QA_GMAIL_ADDRESS: ${{ secrets.QA_GMAIL_ADDRESS }}
       QA_GMAIL_CLIENT_ID: ${{ secrets.QA_GMAIL_CLIENT_ID }}
       QA_GMAIL_CLIENT_SECRET: ${{ secrets.QA_GMAIL_CLIENT_SECRET }}

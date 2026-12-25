@@ -35,12 +35,22 @@ ignores draft/halted releases, and reports rollout status/fraction. This identif
 production-track release; review status, country targeting and staged rollouts can mean
 not every Play Store user is offered that version. It does not test Play Store installation.
 
-It downloads Google's signed universal APK, caches it by version code and signing
-certificate, and validates the cached digest before reuse. Missing/evicted caches are
-re-downloaded. A fresh emulator installation is checked against the expected version
-code before any account is created. If no unambiguous universal APK is available,
-setup fails explicitly: a split-APK installation fallback is not implemented yet.
-A production lookup failure never falls back silently to yesterday's APK.
+When automatic protection is enabled, Google Play supplies signed developer-testing
+split APKs through the same publishing API. The runner selects the base, x86_64,
+XHDPI and English/Thai files for the fixed Android 14 test device. This tests the
+published version's app code with Google's automatic-protection wrapper omitted;
+Google Play protection, licensing, and Play Store installation are not validated.
+The runner does not modify or remove protection from any APK, and does not change
+production settings. If no developer-testing files are needed, the normal universal
+APK is supported. Unsupported module/ABI layouts fail explicitly.
+
+Downloaded testing APKs are encrypted with Fernet before GitHub caching; the key is
+kept only in Actions secrets. Only the encrypted directory is cached. Clear APKs stay
+in the ephemeral runner and are never uploaded as report artifacts. Cache keys include
+production version, signing certificate, and encryption-key generation. Digests are
+checked before reuse, and installation is checked against the expected version code.
+Missing/invalid caches are fetched again. A production lookup failure never falls
+back silently to yesterday's APK.
 
 Expo OTA update identification/loading has not been implemented. The report verifies
 native build/version and APK digest; it cannot yet certify the exact JS update loaded
@@ -57,6 +67,7 @@ production-version verification.
 | `QA_GMAIL_REFRESH_TOKEN` | Offline refresh token with readonly and send scopes |
 | `QA_REPORT_TO` | Email address that receives reports |
 | `QA_PLAY_SERVICE_ACCOUNT_JSON` | Full JSON key for the read-only Play service account |
+| `QA_APK_CACHE_KEY` | Generated Fernet key for the encrypted APK cache |
 
 ### GitHub Actions repository variables
 
@@ -98,7 +109,8 @@ If Gmail itself is broken, use the failed Actions run as the fallback notificati
   The morning report identifies when today's overnight run is missing or unfinished.
   The report job itself has no external missed-run alarm. Both workflow files must
   exist on the default branch. Public-repository schedules can be disabled after
-  60 days without repository activity. Manual test runs send an immediate report.
+  60 days without repository activity. Manual test runs can opt into an immediate email. During calibration this is off
+  by default. The morning report workflow can also send a report for a specific run ID.
 - Decide account cleanup/retention and analytics exclusions for the dedicated
   `+qa-` recipients. This initial version does not delete accounts or alter analytics;
   created users remain available for investigation. Audit the unique test users rather

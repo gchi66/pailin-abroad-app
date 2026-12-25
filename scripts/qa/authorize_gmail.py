@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import tempfile
 
 from google.auth.transport.requests import AuthorizedSession, Request
 from google_auth_oauthlib.flow import InstalledAppFlow
@@ -16,12 +17,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('client_json', type=Path)
     parser.add_argument('--email', default='pailinqatest@gmail.com')
+    parser.add_argument('--reauthorize', action='store_true', help='Replace saved credentials only after successful new consent')
     args = parser.parse_args()
     os.umask(0o077)
     destination = Path(__file__).resolve().parent / '.credentials'
     destination.mkdir(mode=0o700, exist_ok=True)
     token_file = destination / 'gmail-authorized.json'
-    if token_file.exists():
+    if token_file.exists() and not args.reauthorize:
         print('Credentials already exist. Move them aside before authorizing again.')
         return 1
     flow = InstalledAppFlow.from_client_secrets_file(str(args.client_json), SCOPES,
@@ -46,9 +48,11 @@ def main():
     payload = {'QA_GMAIL_ADDRESS': account, 'QA_GMAIL_CLIENT_ID': credentials.client_id,
                'QA_GMAIL_CLIENT_SECRET': credentials.client_secret,
                'QA_GMAIL_REFRESH_TOKEN': credentials.refresh_token}
-    with token_file.open('x') as output:
+    with tempfile.NamedTemporaryFile(mode='w', dir=destination, delete=False) as output:
         json.dump(payload, output)
-    token_file.chmod(0o600)
+        pending = Path(output.name)
+    pending.chmod(0o600)
+    pending.replace(token_file)
     print('Authorized the QA inbox and verified unattended token refresh.')
     print('Credentials saved privately in scripts/qa/.credentials/gmail-authorized.json.')
     print('No messages were read or sent. GitHub secret configuration is the next step.')

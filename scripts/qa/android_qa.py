@@ -23,7 +23,7 @@ from urllib.request import Request, urlopen
 RESULTS = Path('qa-results')
 REQUIRED = ('QA_GMAIL_ADDRESS', 'QA_GMAIL_CLIENT_ID', 'QA_GMAIL_CLIENT_SECRET',
             'QA_GMAIL_REFRESH_TOKEN', 'QA_REPORT_TO', 'QA_AUTH_HOST',
-            'QA_PLAY_SERVICE_ACCOUNT_JSON')
+            'QA_PLAY_SERVICE_ACCOUNT_JSON', 'QA_APK_CACHE_KEY')
 
 
 def request_json(url, data=None, token=None, form=False):
@@ -222,7 +222,8 @@ def report():
             f"Installed version: {release.get('installedVersionName', 'not verified')}\n"
             f"Rollout status: {release.get('status', 'unknown')}\n"
             f"Rollout fraction: {release.get('userFraction')}\n"
-            f"APK SHA-256: {release.get('apkSha256', 'unknown')}\n"
+            f"Test artifact: {release.get('artifactType', 'unknown')}\n"
+            'APK digests are recorded in the run artifact.\n'
             f"Full run and screenshot artifact: {url}\n"
             f"Report generated (UTC): {datetime.now(timezone.utc).isoformat()}\n\n"
             'Native app version is verified; any Expo OTA update loaded is not yet identified.\n'
