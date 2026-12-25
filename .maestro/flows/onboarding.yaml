@@ -46,12 +46,19 @@ appId: com.pailinabroad.app
 - tapOn:
     text: 'Close placement'
     optional: true
-- extendedWaitUntil:
-    visible: '(More|Close promotion)'
-    timeout: 90000
-- tapOn:
-    text: 'Close promotion'
-    optional: true
+- repeat:
+    times: 10
+    while:
+      notVisible: 'More'
+    commands:
+      - extendedWaitUntil:
+          visible: '(More|Close promotion)'
+          timeout: 90000
+      - runFlow:
+          when:
+            visible: 'Close promotion'
+          commands:
+            - tapOn: 'Close promotion'
 - extendedWaitUntil:
     visible: 'More'
     timeout: 90000

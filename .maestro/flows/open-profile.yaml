@@ -1,0 +1,22 @@
+appId: com.pailinabroad.app
+---
+- repeat:
+    times: 5
+    while:
+      notVisible: 'Manage your account information.'
+    commands:
+      - runFlow:
+          when:
+            visible: 'Close promotion'
+          commands:
+            - tapOn: 'Close promotion'
+      - tapOn:
+          text: 'More'
+          optional: true
+      - tapOn:
+          text: 'My Profile'
+          optional: true
+- extendedWaitUntil:
+    visible: 'Manage your account information.'
+    timeout: 60000
+- assertVisible: ${QA_DISPLAY_NAME}
