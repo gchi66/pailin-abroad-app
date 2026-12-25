@@ -111,6 +111,7 @@ def preflight():
 def save_status(stage, passed=False):
     RESULTS.mkdir(exist_ok=True)
     (RESULTS / 'status.json').write_text(json.dumps({'stage': stage, 'passed': passed}))
+    print('QA stage: ' + stage, flush=True)
 
 
 def maestro(flow, private_dir, env):
