@@ -7,7 +7,7 @@ import subprocess
 import sys
 from zoneinfo import ZoneInfo
 
-REPO = os.environ['GITHUB_REPOSITORY']
+REPO = os.environ.get('GITHUB_REPOSITORY', 'gchi66/pailin-abroad-app')
 WORKFLOW = 'android-daily-qa.yml'
 RESULTS = Path('qa-results')
 
@@ -15,6 +15,13 @@ RESULTS = Path('qa-results')
 def gh(*args):
     result = subprocess.run(['gh', *args], text=True, capture_output=True, timeout=60, check=True)
     return result.stdout
+
+
+def todays_run(runs, now):
+    today = now.astimezone(ZoneInfo('Asia/Bangkok')).date()
+    candidates = [r for r in runs if
+                  datetime.fromisoformat(r['created_at'].replace('Z', '+00:00')).astimezone(ZoneInfo('Asia/Bangkok')).date() == today]
+    return max(candidates, key=lambda r: r['created_at']) if candidates else None
 
 
 def collect():
@@ -25,10 +32,7 @@ def collect():
         run['conclusion'] = os.environ.get('QA_TEST_CONCLUSION') or run.get('conclusion')
     else:
         runs = json.loads(gh('api', f'repos/{REPO}/actions/workflows/{WORKFLOW}/runs?event=schedule&per_page=15'))['workflow_runs']
-        today = datetime.now(ZoneInfo('Asia/Bangkok')).date()
-        candidates = [r for r in runs if
-                      datetime.fromisoformat(r['created_at'].replace('Z', '+00:00')).astimezone(ZoneInfo('Asia/Bangkok')).date() == today]
-        run = max(candidates, key=lambda r: r['created_at']) if candidates else None
+        run = todays_run(runs, datetime.now(ZoneInfo('Asia/Bangkok')))
     if not run:
         status = {'passed': False, 'stage': 'No overnight QA run found for today; the schedule may have been delayed or skipped'}
     else:
