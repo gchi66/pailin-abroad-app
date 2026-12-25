@@ -212,6 +212,8 @@ def run():
         handoff = private / 'handoff.yaml'
         handoff.write_text('appId: com.pailinabroad.app\n---\n- openLink:\n'
                            '    link: ' + json.dumps(link) + '\n    browser: true\n'
+                           "- tapOn:\n    text: 'เปิดแอป Pailin Abroad'\n    optional: true\n"
+                           '- tapOn:\n    text: Open\n    optional: true\n'
                            '- extendedWaitUntil:\n    visible: "Ready for takeoff\\\\?"\n    timeout: 90000\n')
         handoff.chmod(0o600)
         maestro(handoff, private, env)
