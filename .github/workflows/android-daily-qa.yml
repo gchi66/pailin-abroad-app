@@ -1,0 +1,116 @@
+name: Android signup QA
+
+on:
+  workflow_dispatch:
+  # Enable only after a successful manual run and checking Actions usage:
+  # schedule:
+  #   - cron: '23 20 * * *' # 03:23 Bangkok the following day
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-signup-qa
+  cancel-in-progress: false
+
+jobs:
+  signup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      QA_GMAIL_ADDRESS: ${{ secrets.QA_GMAIL_ADDRESS }}
+      QA_GMAIL_CLIENT_ID: ${{ secrets.QA_GMAIL_CLIENT_ID }}
+      QA_GMAIL_CLIENT_SECRET: ${{ secrets.QA_GMAIL_CLIENT_SECRET }}
+      QA_GMAIL_REFRESH_TOKEN: ${{ secrets.QA_GMAIL_REFRESH_TOKEN }}
+      QA_REPORT_TO: ${{ secrets.QA_REPORT_TO }}
+      QA_AUTH_HOST: ${{ vars.QA_AUTH_HOST }}
+      QA_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.QA_PLAY_SERVICE_ACCOUNT_JSON }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Validate configuration
+        run: python3 scripts/qa/android_qa.py preflight
+      - name: Install Google API authentication library
+        run: python3 -m pip install google-auth==2.63.7 requests==2.34.2
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Discover active Google Play production release
+        id: release
+        run: python3 scripts/qa/play_release.py discover
+      - name: Restore matching APK cache
+        id: apk-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/pailin-qa-apk
+          key: ${{ steps.release.outputs.cache_key }}
+      - name: Download APK only when cache is missing or invalid
+        run: python3 scripts/qa/play_release.py download
+      - name: Cache the production APK
+        if: steps.apk-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/pailin-qa-apk
+          key: ${{ steps.release.outputs.cache_key }}
+      - name: Install free Maestro CLI
+        env:
+          MAESTRO_VERSION: 2.12.1
+        run: |
+          curl -fsSL https://get.maestro.mobile.dev -o "$RUNNER_TEMP/install-maestro.sh"
+          bash "$RUNNER_TEMP/install-maestro.sh"
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Enable Android acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run fresh-account journey
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            adb install "$RUNNER_TEMP/pailin-qa-apk/app.apk"
+            python3 scripts/qa/play_release.py verify-installed
+            python3 scripts/qa/android_qa.py run
+      - name: Retain report and milestone screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-qa-${{ github.run_id }}-${{ github.run_attempt }}
+          path: qa-results/
+          retention-days: 3
+          if-no-files-found: warn
+
+  manual-report:
+    if: always() && github.event_name == 'workflow_dispatch'
+    needs: signup
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      QA_TEST_RUN_ID: ${{ github.run_id }}
+      QA_TEST_CONCLUSION: ${{ needs.signup.result }}
+      QA_GMAIL_ADDRESS: ${{ secrets.QA_GMAIL_ADDRESS }}
+      QA_GMAIL_CLIENT_ID: ${{ secrets.QA_GMAIL_CLIENT_ID }}
+      QA_GMAIL_CLIENT_SECRET: ${{ secrets.QA_GMAIL_CLIENT_SECRET }}
+      QA_GMAIL_REFRESH_TOKEN: ${{ secrets.QA_GMAIL_REFRESH_TOKEN }}
+      QA_REPORT_TO: ${{ secrets.QA_REPORT_TO }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Collect this test's results
+        run: python3 scripts/qa/collect_report.py
+      - name: Send initial test report
+        run: python3 scripts/qa/android_qa.py report

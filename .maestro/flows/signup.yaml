@@ -1,0 +1,25 @@
+appId: com.pailinabroad.app
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: 'ลุยกันเลย!'
+    timeout: 90000
+- takeScreenshot: qa-results/01-opening
+- tapOn: 'ลุยกันเลย!'
+- tapOn: 'Switch language to English'
+- tapOn: 'NEXT'
+- tapOn: 'NEXT'
+- tapOn: 'LET’S GET STARTED!'
+- extendedWaitUntil:
+    visible: 'Sign up with Email'
+    timeout: 60000
+- tapOn: 'Sign up with Email'
+- tapOn: 'Email'
+- inputText: ${QA_EMAIL}
+- hideKeyboard
+- tapOn: 'CONTINUE'
+- extendedWaitUntil:
+    visible: 'You’ve got mail!'
+    timeout: 60000
+- takeScreenshot: qa-results/02-email-requested

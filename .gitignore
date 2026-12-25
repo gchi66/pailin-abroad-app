@@ -150,3 +150,9 @@ app/data/
 ios/PailinAbroad.xcworkspace/
 .expo/
 .expo/devices.json
+
+# Synthetic QA output can contain test-account data and authentication diagnostics.
+/qa-results/
+/.maestro/tests/
+/scripts/qa/__pycache__/
+/scripts/qa/.credentials/

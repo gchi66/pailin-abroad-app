@@ -1,0 +1,36 @@
+name: Android QA morning report
+
+on:
+  workflow_dispatch:
+  # Enable after the first cloud test:
+  # schedule:
+  #   - cron: '0 2 * * *' # 09:00 Bangkok
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: android-qa-morning-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      QA_GMAIL_ADDRESS: ${{ secrets.QA_GMAIL_ADDRESS }}
+      QA_GMAIL_CLIENT_ID: ${{ secrets.QA_GMAIL_CLIENT_ID }}
+      QA_GMAIL_CLIENT_SECRET: ${{ secrets.QA_GMAIL_CLIENT_SECRET }}
+      QA_GMAIL_REFRESH_TOKEN: ${{ secrets.QA_GMAIL_REFRESH_TOKEN }}
+      QA_REPORT_TO: ${{ secrets.QA_REPORT_TO }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Retrieve today's overnight result or identify a missed run
+        run: python3 scripts/qa/collect_report.py
+      - name: Email report and selected screenshots
+        run: python3 scripts/qa/android_qa.py report

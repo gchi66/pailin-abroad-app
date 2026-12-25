@@ -1,0 +1,220 @@
+"""Cloud Android QA orchestration. Standard library only; never prints auth URLs."""
+import base64
+import html
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime, timezone
+from email import policy
+from email.message import EmailMessage
+from email.parser import BytesParser
+from email.utils import getaddresses
+from urllib.parse import urlencode, urlsplit
+from urllib.request import Request, urlopen
+
+RESULTS = Path('qa-results')
+REQUIRED = ('QA_GMAIL_ADDRESS', 'QA_GMAIL_CLIENT_ID', 'QA_GMAIL_CLIENT_SECRET',
+            'QA_GMAIL_REFRESH_TOKEN', 'QA_REPORT_TO', 'QA_AUTH_HOST',
+            'QA_PLAY_SERVICE_ACCOUNT_JSON')
+
+
+def request_json(url, data=None, token=None, form=False):
+    headers = {}
+    if token:
+        headers['Authorization'] = 'Bearer ' + token
+    if data is not None:
+        headers['Content-Type'] = ('application/x-www-form-urlencoded' if form
+                                   else 'application/json')
+        data = (urlencode(data) if form else json.dumps(data)).encode()
+    with urlopen(Request(url, data=data, headers=headers), timeout=30) as response:
+        return json.load(response)
+
+
+def gmail_token():
+    response = request_json('https://oauth2.googleapis.com/token', {
+        'client_id': os.environ['QA_GMAIL_CLIENT_ID'],
+        'client_secret': os.environ['QA_GMAIL_CLIENT_SECRET'],
+        'refresh_token': os.environ['QA_GMAIL_REFRESH_TOKEN'],
+        'grant_type': 'refresh_token',
+    }, form=True)
+    return response['access_token']
+
+
+def gmail(path, token, data=None):
+    return request_json('https://gmail.googleapis.com/gmail/v1/users/me/' + path,
+                        data=data, token=token)
+
+
+def confirmation_link(raw, recipient, after_ms, internal_ms, auth_host):
+    """Only accept fresh mail for this exact alias and the configured Supabase host."""
+    if internal_ms < after_ms:
+        return None
+    message = BytesParser(policy=policy.default).parsebytes(raw)
+    addresses = getaddresses(message.get_all('To', []) + message.get_all('Delivered-To', []))
+    if recipient.lower() not in {address.lower() for _, address in addresses}:
+        return None
+    links = set()
+    for part in message.walk():
+        if part.get_content_type() not in ('text/plain', 'text/html'):
+            continue
+        body = part.get_content()
+        for candidate in re.findall(r'https://[^\s<>"\x27]+', html.unescape(body)):
+            parsed = urlsplit(candidate)
+            if (parsed.hostname == auth_host and parsed.path == '/auth/v1/verify'
+                    and not parsed.username and parsed.port in (None, 443)):
+                links.add(candidate)
+    if len(links) > 1:
+        raise ValueError('Multiple confirmation links; refusing to guess')
+    return next(iter(links), None)
+
+
+def wait_for_email(token, recipient, started):
+    deadline = time.monotonic() + 180
+    checked = set()
+    while time.monotonic() < deadline:
+        query = urlencode({'q': f'to:{recipient} after:{int(started)}',
+                           'includeSpamTrash': 'true', 'maxResults': 20})
+        messages = gmail('messages?' + query, token).get('messages', [])
+        for item in messages:
+            if item['id'] in checked:
+                continue
+            message = gmail('messages/' + item['id'] + '?format=raw', token)
+            checked.add(item['id'])
+            raw = base64.urlsafe_b64decode(message['raw'] + '===')
+            link = confirmation_link(raw, recipient, int(started * 1000),
+                                     int(message['internalDate']), os.environ['QA_AUTH_HOST'])
+            if link:
+                return link
+        time.sleep(5)
+    raise TimeoutError('Confirmation email not received within three minutes')
+
+
+def preflight():
+    missing = [name for name in REQUIRED if not os.environ.get(name)]
+    if missing:
+        raise ValueError('Missing configuration: ' + ', '.join(missing))
+    if not re.fullmatch(r'[a-zA-Z0-9-]+\.supabase\.co', os.environ['QA_AUTH_HOST']):
+        raise ValueError('QA_AUTH_HOST must be the Supabase project hostname')
+    address = os.environ['QA_GMAIL_ADDRESS']
+    if not re.fullmatch(r'[^+\s@]+@gmail\.com', address):
+        raise ValueError('Use a dedicated Gmail address without a plus suffix')
+
+
+def save_status(stage, passed=False):
+    RESULTS.mkdir(exist_ok=True)
+    (RESULTS / 'status.json').write_text(json.dumps({'stage': stage, 'passed': passed}))
+
+
+def maestro(flow, private_dir, env):
+    # CLI reports can contain passwords, confirmation URLs, and auth screen captures.
+    # Keep ALL diagnostics private; publish only our explicit milestone screenshots.
+    with (private_dir / 'maestro.log').open('ab') as log:
+        subprocess.run(['maestro', 'test', '-e', 'QA_EMAIL=' + env['QA_EMAIL'],
+                        '-e', 'QA_PASSWORD=' + env['QA_PASSWORD'],
+                        '--test-output-dir', str(private_dir / 'results'),
+                        str(flow)], env=env, stdout=log, stderr=log, check=True, timeout=600)
+
+
+def run():
+    preflight()
+    started = time.time()
+    local, domain = os.environ['QA_GMAIL_ADDRESS'].split('@')
+    run_id = os.environ.get('GITHUB_RUN_ID', str(int(started)))
+    attempt = os.environ.get('GITHUB_RUN_ATTEMPT', '1')
+    recipient = f'{local}+qa-{run_id}-{attempt}-{secrets.token_hex(3)}@{domain}'
+    env = dict(os.environ, QA_EMAIL=recipient, QA_PASSWORD='Qa9!' + secrets.token_hex(16))
+    with tempfile.TemporaryDirectory(prefix='android-qa-') as temporary:
+        private = Path(temporary)
+        save_status('Gmail access')
+        token = gmail_token()  # Fail before creating accounts if mailbox access is broken.
+        save_status('Opening screens and signup')
+        maestro(Path('.maestro/flows/signup.yaml'), private, env)
+        save_status('Delivered confirmation email')
+        link = wait_for_email(token, recipient, started)
+        save_status('Email link browser-to-app handoff')
+        # Use the delivered URL unchanged, on the SAME emulator. No admin login,
+        # token extraction, custom-scheme rewriting, or forced link verification.
+        handoff = private / 'handoff.yaml'
+        handoff.write_text('appId: com.pailinabroad.app\n---\n- openLink:\n'
+                           '    link: ' + json.dumps(link) + '\n    browser: true\n')
+        handoff.chmod(0o600)
+        maestro(handoff, private, env)
+        save_status('Onboarding, restart, profile persistence, and password login')
+        maestro(Path('.maestro/flows/onboarding.yaml'), private, env)
+        save_status('All configured journeys', passed=True)
+
+
+def report():
+    RESULTS.mkdir(exist_ok=True)
+    status_file = RESULTS / 'status.json'
+    status = json.loads(status_file.read_text()) if status_file.exists() else {
+        'passed': False, 'stage': 'Runner setup / APK installation (journey did not start)'}
+    outcome = 'PASSED' if status['passed'] else 'FAILED'
+    release_file = RESULTS / 'production-release.json'
+    release = json.loads(release_file.read_text()) if release_file.exists() else {}
+    server = os.environ.get('GITHUB_SERVER_URL', 'https://github.com')
+    url = os.environ.get('QA_SOURCE_RUN_URL') or f"{server}/{os.environ.get('GITHUB_REPOSITORY', '')}/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}"
+    if os.environ.get('QA_SOURCE_CONCLUSION') not in (None, 'success'):
+        outcome = 'FAILED / INCOMPLETE'
+    body = (f"Android signup QA: {outcome}\n\nLast stage: {status['stage']}\n"
+            f"Production version code: {release.get('versionCode', 'unknown')}\n"
+            f"Installed version: {release.get('installedVersionName', 'not verified')}\n"
+            f"Rollout status: {release.get('status', 'unknown')}\n"
+            f"Rollout fraction: {release.get('userFraction')}\n"
+            f"APK SHA-256: {release.get('apkSha256', 'unknown')}\n"
+            f"Full run and screenshot artifact: {url}\n"
+            f"Report generated (UTC): {datetime.now(timezone.utc).isoformat()}\n\n"
+            'Native app version is verified; any Expo OTA update loaded is not yet identified.\n'
+            'Coverage: opening, signup, delivered email, Android link handoff, free-plan '
+            'onboarding, restart, saved profile name, password login.\n'
+            'Not covered yet: lesson completion, speaking, purchases, iOS.\n'
+            'Failed stages block later steps; a runner failure is not proof of an app bug.\n')
+    (RESULTS / 'report.txt').write_text(body)
+    summary = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary:
+        with open(summary, 'a') as output:
+            output.write(body)
+    print(body)
+    if os.environ.get('QA_REPORT_TO') and os.environ.get('QA_GMAIL_REFRESH_TOKEN'):
+        message = EmailMessage()
+        message['From'] = os.environ['QA_GMAIL_ADDRESS']
+        message['To'] = os.environ['QA_REPORT_TO']
+        message['Subject'] = f'Pailin Android QA: {outcome}'
+        message.set_content(body)
+        # Attach a small selection; all explicit milestones are in the GitHub artifact.
+        for name in ('03-email-confirmed.png', '07-home.png', '09-profile-after-login.png'):
+            path = RESULTS / name
+            if path.exists() and path.stat().st_size < 2_000_000:
+                message.add_attachment(path.read_bytes(), maintype='image', subtype='png', filename=name)
+        gmail('messages/send', gmail_token(), {
+            'raw': base64.urlsafe_b64encode(message.as_bytes()).decode()})
+
+
+def main():
+    try:
+        command = sys.argv[1]
+        if command == 'preflight':
+            preflight()
+        elif command == 'run':
+            run()
+        elif command == 'report':
+            report()
+        else:
+            raise ValueError('Unknown command')
+    except Exception as error:
+        # HTTP errors and subprocess arguments can contain credentials. Do not dump them.
+        print(f'QA stopped ({type(error).__name__}). Check configuration and the last stage in the report.')
+        if sys.argv[1] == 'preflight' and isinstance(error, ValueError):
+            print(str(error))
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -1,0 +1,71 @@
+appId: com.pailinabroad.app
+---
+- extendedWaitUntil:
+    visible: 'Ready for takeoff\?'
+    timeout: 90000
+- takeScreenshot: qa-results/03-email-confirmed
+- tapOn: 'LET’S GO!'
+- extendedWaitUntil:
+    visible: 'New password'
+    timeout: 60000
+- tapOn: 'New password'
+- inputText: ${QA_PASSWORD}
+- tapOn: 'Confirm password'
+- inputText: ${QA_PASSWORD}
+- hideKeyboard
+- tapOn: 'SET PASSWORD'
+- extendedWaitUntil:
+    visible: 'Name or Nickname'
+    timeout: 60000
+- tapOn: 'Name or Nickname'
+- inputText: 'QA Daily Tester'
+- hideKeyboard
+- tapOn: 'NEXT'
+- tapOn: 'Avatar 2'
+- takeScreenshot: qa-results/04-avatar
+- tapOn: 'NEXT'
+- scrollUntilVisible:
+    element: 'Free Account'
+    direction: DOWN
+- tapOn: 'Free Account'
+- takeScreenshot: qa-results/05-free-plan
+- tapOn: 'CONTINUE'
+- extendedWaitUntil:
+    visible: 'Landing soon!'
+    timeout: 60000
+- takeScreenshot: qa-results/06-account-ready
+- tapOn: 'CONTINUE'
+- extendedWaitUntil:
+    visible: 'More'
+    timeout: 90000
+- takeScreenshot: qa-results/07-home
+- launchApp
+- extendedWaitUntil:
+    visible: 'More'
+    timeout: 90000
+- tapOn: 'More'
+- tapOn: 'My Profile'
+- assertVisible: 'QA Daily Tester'
+- takeScreenshot: qa-results/08-profile-after-restart
+- scrollUntilVisible:
+    element: 'Log Out'
+    direction: DOWN
+- tapOn: 'Log Out'
+- extendedWaitUntil:
+    visible: 'Sign up with Email'
+    timeout: 60000
+- tapOn: '.*Already a member.*'
+- tapOn: 'Log in with Email'
+- tapOn: 'Email'
+- inputText: ${QA_EMAIL}
+- tapOn: 'Password'
+- inputText: ${QA_PASSWORD}
+- hideKeyboard
+- tapOn: 'LOG IN'
+- extendedWaitUntil:
+    visible: 'More'
+    timeout: 90000
+- tapOn: 'More'
+- tapOn: 'My Profile'
+- assertVisible: 'QA Daily Tester'
+- takeScreenshot: qa-results/09-profile-after-login
