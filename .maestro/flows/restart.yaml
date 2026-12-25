@@ -1,6 +1,9 @@
 appId: com.pailinabroad.app
 ---
 - launchApp
+- tapOn:
+    text: 'Close promotion'
+    optional: true
 - extendedWaitUntil:
     visible: 'More'
     timeout: 90000
