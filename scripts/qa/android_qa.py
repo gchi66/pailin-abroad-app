@@ -162,11 +162,12 @@ def capture_failure(env):
         (RESULTS / 'failure-context.txt').write_text('Foreground packages: ' + ', '.join(packages))
         stage = json.loads((RESULTS / 'status.json').read_text()).get('stage', '')
         handoff_outside_app = 'handoff' in stage and 'com.pailinabroad.app' not in packages
-        if not packages or handoff_outside_app or any(p in ('com.android.chrome', 'com.chrome.beta', 'org.mozilla.firefox', 'com.google.android.gms', 'com.google.android.gm') for p in packages):
-            (RESULTS / 'failure-screen.txt').write_text('Failure occurred outside the native app. Browser capture omitted to protect authentication links.')
-            return
-        screenshot = subprocess.check_output(['adb', 'exec-out', 'screencap', '-p'], timeout=15)
-        (RESULTS / 'failure-native-screen.png').write_bytes(screenshot)
+        omit_screenshot = not packages or handoff_outside_app or any(p in ('com.android.chrome', 'com.chrome.beta', 'org.mozilla.firefox', 'com.google.android.gms', 'com.google.android.gm') for p in packages)
+        if omit_screenshot:
+            (RESULTS / 'failure-screen.txt').write_text('Browser screenshot omitted to protect authentication links.')
+        else:
+            screenshot = subprocess.check_output(['adb', 'exec-out', 'screencap', '-p'], timeout=15)
+            (RESULTS / 'failure-native-screen.png').write_bytes(screenshot)
         subprocess.run(['adb', 'shell', 'uiautomator', 'dump', '/sdcard/qa-window.xml'], capture_output=True, timeout=20, check=True)
         tree = subprocess.check_output(['adb', 'exec-out', 'cat', '/sdcard/qa-window.xml'], timeout=15)
         labels = []
@@ -175,7 +176,9 @@ def capture_failure(env):
                 continue
             for attr in ('text', 'content-desc'):
                 value = node.get(attr, '')
-                if not value or 'http' in value.lower() or 'token=' in value.lower():
+                if omit_screenshot and node.get('class', '').endswith('EditText'):
+                    continue
+                if not value or len(value) > 160 or any(term in value.lower() for term in ('http', 'token=', 'code=', 'token_hash', 'access_token', 'refresh_token')):
                     continue
                 value = value.replace(env['QA_PASSWORD'], '[password]').replace(env['QA_EMAIL'], '[QA email]')
                 if value not in labels:
@@ -208,7 +211,8 @@ def run():
         # token extraction, custom-scheme rewriting, or forced link verification.
         handoff = private / 'handoff.yaml'
         handoff.write_text('appId: com.pailinabroad.app\n---\n- openLink:\n'
-                           '    link: ' + json.dumps(link) + '\n    browser: true\n')
+                           '    link: ' + json.dumps(link) + '\n    browser: true\n'
+                           '- extendedWaitUntil:\n    visible: "Ready for takeoff\\\\?"\n    timeout: 90000\n')
         handoff.chmod(0o600)
         maestro(handoff, private, env)
         save_status('Onboarding, restart, profile persistence, and password login')
