@@ -83,7 +83,8 @@ The service-account key and Gmail credentials must never be committed.
 Fresh install/opening → signup through UI → actual Gmail delivery (including spam)
 → original Supabase confirmation link opened in Android Chrome → normal app handoff
 → takeoff screen → password → name → avatar → free plan → landing → home → restart
-→ persisted profile name → logout → password login → persisted profile name.
+→ close the optional placement offer → persisted profile name → logout → password
+login → close any normal debut promotion → persisted profile name.
 
 No account is pre-confirmed. No admin API is used. One account is created per run;
 retries use a new address. Tests never buy membership or post community content.
@@ -95,8 +96,10 @@ CLI output, automatic diagnostics, passwords, and confirmation URLs stay in temp
 storage and are not uploaded. Screenshots contain only the synthetic account's data.
 Failure screenshots are captured only when the native app is resumed; browser captures
 are omitted because their URLs can contain live credentials. Password fields are
-omitted from text diagnostics, and the generated password/email are redacted. Reports attach selected successful milestones and link to
-the full GitHub artifact. A separate reporting job sends a failure report even if the emulator job times out.
+omitted from text diagnostics, and the generated password/email are redacted. Reports attach selected successful milestones plus `qa-diagnostics.zip`, containing
+all collected report JSON/text and milestone/failure screenshots. Raw credentials,
+APK binaries, and live authentication URLs are excluded. The GitHub run link provides
+the infrastructure logs and artifact download as well. A separate reporting job sends a failure report even if the emulator job times out.
 If Gmail itself is broken, use the failed Actions run as the fallback notification.
 
 ## Before enabling daily execution
