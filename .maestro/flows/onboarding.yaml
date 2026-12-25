@@ -43,37 +43,10 @@ appId: com.pailinabroad.app
     timeout: 60000
 - takeScreenshot: qa-results/06-account-ready
 - tapOn: 'CONTINUE'
+- tapOn:
+    text: 'Close placement'
+    optional: true
 - extendedWaitUntil:
     visible: 'More'
     timeout: 90000
 - takeScreenshot: qa-results/07-home
-- launchApp
-- extendedWaitUntil:
-    visible: 'More'
-    timeout: 90000
-- tapOn: 'More'
-- tapOn: 'My Profile'
-- assertVisible: ${QA_DISPLAY_NAME}
-- takeScreenshot: qa-results/08-profile-after-restart
-- scrollUntilVisible:
-    element: 'Log Out'
-    direction: DOWN
-- tapOn: 'Log Out'
-- extendedWaitUntil:
-    visible: 'Sign up with Email'
-    timeout: 60000
-- tapOn: '.*Already a member.*'
-- tapOn: 'Log in with Email'
-- tapOn: 'Email'
-- inputText: ${QA_EMAIL}
-- tapOn: 'Password'
-- inputText: ${QA_PASSWORD}
-- hideKeyboard
-- tapOn: 'LOG IN'
-- extendedWaitUntil:
-    visible: 'More'
-    timeout: 90000
-- tapOn: 'More'
-- tapOn: 'My Profile'
-- assertVisible: ${QA_DISPLAY_NAME}
-- takeScreenshot: qa-results/09-profile-after-login

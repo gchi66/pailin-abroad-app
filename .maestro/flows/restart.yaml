@@ -1,0 +1,10 @@
+appId: com.pailinabroad.app
+---
+- launchApp
+- extendedWaitUntil:
+    visible: 'More'
+    timeout: 90000
+- tapOn: 'More'
+- tapOn: 'My Profile'
+- assertVisible: ${QA_DISPLAY_NAME}
+- takeScreenshot: qa-results/08-profile-after-restart

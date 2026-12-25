@@ -219,8 +219,12 @@ def run():
                            '- extendedWaitUntil:\n    visible: "Ready for takeoff\\\\?"\n    timeout: 90000\n')
         handoff.chmod(0o600)
         maestro(handoff, private, env)
-        save_status('Onboarding, restart, profile persistence, and password login')
+        save_status('Free-plan onboarding and home')
         maestro(Path('.maestro/flows/onboarding.yaml'), private, env)
+        save_status('Restart and saved profile')
+        maestro(Path('.maestro/flows/restart.yaml'), private, env)
+        save_status('Logout and password login')
+        maestro(Path('.maestro/flows/password-login.yaml'), private, env)
         save_status('All configured journeys', passed=True)
 
 
