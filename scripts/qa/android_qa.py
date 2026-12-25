@@ -1,6 +1,7 @@
 """Cloud Android QA orchestration. Standard library only; never prints auth URLs."""
 import base64
 import html
+import io
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import sys
 import tempfile
 import time
 import xml.etree.ElementTree as ET
+import zipfile
 from datetime import datetime, timezone
 from email import policy
 from email.message import EmailMessage
@@ -228,6 +230,23 @@ def run():
         save_status('All configured journeys', passed=True)
 
 
+def diagnostic_bundle(directory):
+    """Only package our collected, sanitized outputs; never include APKs or credentials."""
+    names = {'status.json', 'production-release.json', 'report.txt',
+             'failure-details.txt', 'failure-context.txt', 'failure-screen.txt',
+             'failure-native-screen.png', '01-opening.png', '02-email-requested.png',
+             '03-email-confirmed.png', '04-avatar.png', '05-free-plan.png',
+             '06-account-ready.png', '07-home.png', '08-profile-after-restart.png',
+             '09-profile-after-login.png'}
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+        for name in sorted(names):
+            path = directory / name
+            if path.is_file() and not path.is_symlink():
+                archive.write(path, name)
+    return buffer.getvalue()
+
+
 def report():
     RESULTS.mkdir(exist_ok=True)
     status_file = RESULTS / 'status.json'
@@ -255,6 +274,8 @@ def report():
             'onboarding, restart, saved profile name, password login.\n'
             'Not covered yet: lesson completion, speaking, purchases, iOS.\n'
             'Failed stages block later steps; a runner failure is not proof of an app bug.\n')
+    body += ('All collected, sanitized diagnostics are attached in qa-diagnostics.zip.\n'
+             'Passwords, OAuth credentials, live authentication URLs, and APK binaries are excluded.\n')
     (RESULTS / 'report.txt').write_text(body)
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
@@ -267,6 +288,12 @@ def report():
         message['To'] = os.environ['QA_REPORT_TO']
         message['Subject'] = f'Pailin Android QA: {outcome}'
         message.set_content(body)
+        bundle = diagnostic_bundle(RESULTS)
+        if len(bundle) <= 12_000_000:
+            message.add_attachment(bundle, maintype='application', subtype='zip', filename='qa-diagnostics.zip')
+        else:
+            # Large future bundles remain downloadable from the authenticated run link.
+            message.set_content(body.replace('are attached in qa-diagnostics.zip', 'are available at the full run link (email attachment size exceeded)'))
         # Attach a small selection; all explicit milestones are in the GitHub artifact.
         for name in ('03-email-confirmed.png', '07-home.png', '09-profile-after-login.png', 'failure-native-screen.png'):
             path = RESULTS / name
