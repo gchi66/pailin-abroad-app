@@ -5,6 +5,11 @@ Maestro Cloud subscription, local computer, or physical phone is needed at runti
 GitHub minutes and artifact storage consume the repository owner's allowances.
 Set an Actions spending limit, a 30-minute job timeout, and short artifact retention.
 The overnight test is scheduled for 03:23 Bangkok; a separate report job targets 09:00 Bangkok.
+The full account journey and diagnostic email were validated on December 25, 2026,
+against production build 47 (2.1.8):
+[successful run](https://github.com/gchi66/pailin-abroad-app/actions/runs/51746344416).
+All nine milestone screenshots were collected, including the saved profile after
+restart and password login. Chrome setup passed without using its retry.
 
 ## Initial setup
 
@@ -90,10 +95,15 @@ No account is pre-confirmed. No admin API is used. One account is created per ru
 retries use a new address. Tests never buy membership or post community content.
 Current flows are English after the initial Thai opening. They must be validated on
 the published APK: its labels may differ from the current source.
+Chrome first-run setup may retry once before signup starts. A recovered attempt is
+flagged in the report, with its sanitized failure details retained. Account creation
+and app journeys do not retry automatically.
 
 Milestone screenshots, a status report, and native-app failure screenshots/labels are uploaded for three days.
-CLI output, automatic diagnostics, passwords, and confirmation URLs stay in temporary
-storage and are not uploaded. Screenshots contain only the synthetic account's data.
+Raw CLI output, automatic diagnostics, passwords, and confirmation URLs stay in temporary
+storage and are not uploaded. Reports include the failed process exit code, redacted
+CLI output, and selected driver exception lines; handoff logs are omitted entirely.
+Screenshots contain only the synthetic account's data.
 Failure screenshots are captured only when the native app is resumed; browser captures
 are omitted because their URLs can contain live credentials. Password fields are
 omitted from text diagnostics, and the generated password/email are redacted. Reports attach selected successful milestones plus `qa-diagnostics.zip`, containing
