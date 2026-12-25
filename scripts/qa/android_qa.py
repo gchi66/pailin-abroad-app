@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -124,6 +125,15 @@ def maestro(flow, private_dir, env):
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             capture_failure(env)
             raise
+        finally:
+            # Maestro versions nest explicit captures within their artifact bundle.
+            # Export ONLY our named checkpoints, never automatic auth diagnostics.
+            checkpoints = {'01-opening.png', '02-email-requested.png', '03-email-confirmed.png',
+                           '04-avatar.png', '05-free-plan.png', '06-account-ready.png',
+                           '07-home.png', '08-profile-after-restart.png', '09-profile-after-login.png'}
+            for screenshot in (private_dir / 'results').rglob('*.png'):
+                if screenshot.name in checkpoints:
+                    shutil.copyfile(screenshot, RESULTS / screenshot.name)
 
 
 def capture_failure(env):
