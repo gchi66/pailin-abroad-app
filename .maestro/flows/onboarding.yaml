@@ -12,6 +12,7 @@ appId: com.pailinabroad.app
     text: 'New password'
     index: 1
 - inputText: ${QA_PASSWORD}
+- hideKeyboard
 - tapOn:
     text: 'Confirm password'
     index: 1
