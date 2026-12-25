@@ -2,9 +2,8 @@ name: Android QA morning report
 
 on:
   workflow_dispatch:
-  # Enable after the first cloud test:
-  # schedule:
-  #   - cron: '0 2 * * *' # 09:00 Bangkok
+  schedule:
+    - cron: '0 2 * * *' # 09:00 Bangkok
 
 permissions:
   contents: read

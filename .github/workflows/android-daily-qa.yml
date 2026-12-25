@@ -2,9 +2,8 @@ name: Android signup QA
 
 on:
   workflow_dispatch:
-  # Enable only after a successful manual run and checking Actions usage:
-  # schedule:
-  #   - cron: '23 20 * * *' # 03:23 Bangkok the following day
+  schedule:
+    - cron: '23 20 * * *' # 03:23 Bangkok the following day
 
 permissions:
   contents: read
@@ -72,7 +71,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 34
-          target: google_apis
+          target: google_apis_playstore
           arch: x86_64
           profile: pixel_2
           ram-size: 2048M

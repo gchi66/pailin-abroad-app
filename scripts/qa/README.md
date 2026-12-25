@@ -4,7 +4,7 @@ Uses the free Maestro CLI on a GitHub-hosted Linux runner. No Maestro account,
 Maestro Cloud subscription, local computer, or physical phone is needed at runtime.
 GitHub minutes and artifact storage consume the repository owner's allowances.
 Set an Actions spending limit, a 30-minute job timeout, and short artifact retention.
-The daily trigger is commented out until a manual run passes.
+The overnight test is scheduled for 03:23 Bangkok; a separate report job targets 09:00 Bangkok.
 
 ## Initial setup
 
