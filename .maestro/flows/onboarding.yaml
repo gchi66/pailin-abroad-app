@@ -8,16 +8,23 @@ appId: com.pailinabroad.app
 - extendedWaitUntil:
     visible: 'New password'
     timeout: 60000
-- tapOn: 'New password'
+- tapOn:
+    text: 'New password'
+    index: 1
 - inputText: ${QA_PASSWORD}
-- tapOn: 'Confirm password'
+- tapOn:
+    text: 'Confirm password'
+    index: 1
 - inputText: ${QA_PASSWORD}
 - hideKeyboard
+- assertVisible: 'Passwords match!'
 - tapOn: 'SET PASSWORD'
 - extendedWaitUntil:
     visible: 'Name or Nickname'
     timeout: 60000
-- tapOn: 'Name or Nickname'
+- tapOn:
+    text: 'Name or Nickname'
+    index: 1
 - inputText: 'QA Daily Tester'
 - hideKeyboard
 - tapOn: 'NEXT'

@@ -1,0 +1,15 @@
+appId: com.android.chrome
+---
+- launchApp
+- tapOn:
+    text: 'Accept & continue'
+    optional: true
+- tapOn:
+    text: 'Use without an account'
+    optional: true
+- tapOn:
+    text: 'No thanks'
+    optional: true
+- tapOn:
+    text: 'Got it'
+    optional: true

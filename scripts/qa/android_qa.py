@@ -108,16 +108,21 @@ def preflight():
         raise ValueError('Use a dedicated Gmail address without a plus suffix')
 
 
-def save_status(stage, passed=False):
+def save_status(stage, passed=False, reset=False):
     RESULTS.mkdir(exist_ok=True)
-    (RESULTS / 'status.json').write_text(json.dumps({'stage': stage, 'passed': passed}))
+    path = RESULTS / 'status.json'
+    previous = json.loads(path.read_text()) if path.exists() and not reset else {}
+    completed = previous.get('completed', [])
+    if previous.get('stage') and previous['stage'] != stage:
+        completed.append(previous['stage'])
+    path.write_text(json.dumps({'stage': stage, 'passed': passed, 'completed': completed}))
     print('QA stage: ' + stage, flush=True)
 
 
 def maestro(flow, private_dir, env):
     # CLI reports can contain passwords, confirmation URLs, and auth screen captures.
     # Keep ALL diagnostics private; publish only our explicit milestone screenshots.
-    with (private_dir / 'maestro.log').open('ab') as log:
+    with (private_dir / 'maestro.log').open('wb') as log:
         try:
             subprocess.run(['maestro', 'test', '-e', 'QA_EMAIL=' + env['QA_EMAIL'],
                             '-e', 'QA_PASSWORD=' + env['QA_PASSWORD'],
@@ -132,6 +137,8 @@ def maestro(flow, private_dir, env):
                     details = details.replace(value, '[' + key + ']')
             details = re.sub(r'https?://\S+', '[URL omitted]', details)
             details = re.sub(r'(access_token|refresh_token|token_hash|token|code)=[^\s&]+', r'\1=[redacted]', details)
+            if flow.name == 'handoff.yaml':
+                details = 'The delivered email link did not complete its browser-to-app handoff. Authentication URL diagnostics are omitted.'
             (RESULTS / 'failure-details.txt').write_text(details)
             capture_failure(env)
             raise
@@ -153,7 +160,9 @@ def capture_failure(env):
         resumed = [line for line in activities.splitlines() if 'mResumedActivity' in line or 'topResumedActivity' in line]
         packages = sorted(set(re.findall(r'\b([a-z][a-z0-9_.]+)/', '\n'.join(resumed))))
         (RESULTS / 'failure-context.txt').write_text('Foreground packages: ' + ', '.join(packages))
-        if not packages or any(p in ('com.android.chrome', 'com.chrome.beta', 'org.mozilla.firefox', 'com.google.android.gms', 'com.google.android.gm') for p in packages):
+        stage = json.loads((RESULTS / 'status.json').read_text()).get('stage', '')
+        handoff_outside_app = 'handoff' in stage and 'com.pailinabroad.app' not in packages
+        if not packages or handoff_outside_app or any(p in ('com.android.chrome', 'com.chrome.beta', 'org.mozilla.firefox', 'com.google.android.gms', 'com.google.android.gm') for p in packages):
             (RESULTS / 'failure-screen.txt').write_text('Failure occurred outside the native app. Browser capture omitted to protect authentication links.')
             return
         screenshot = subprocess.check_output(['adb', 'exec-out', 'screencap', '-p'], timeout=15)
@@ -186,8 +195,10 @@ def run():
     env = dict(os.environ, QA_EMAIL=recipient, QA_PASSWORD='Qa9!' + secrets.token_hex(16))
     with tempfile.TemporaryDirectory(prefix='android-qa-') as temporary:
         private = Path(temporary)
-        save_status('Gmail access')
+        save_status('Gmail access', reset=True)
         token = gmail_token()  # Fail before creating accounts if mailbox access is broken.
+        save_status('Android browser first-run setup')
+        maestro(Path('.maestro/flows/browser-setup.yaml'), private, env)
         save_status('Opening screens and signup')
         maestro(Path('.maestro/flows/signup.yaml'), private, env)
         save_status('Delivered confirmation email')
@@ -218,6 +229,7 @@ def report():
     if os.environ.get('QA_SOURCE_CONCLUSION') not in (None, 'success'):
         outcome = 'FAILED / INCOMPLETE'
     body = (f"Android signup QA: {outcome}\n\nLast stage: {status['stage']}\n"
+            f"Completed stages: {', '.join(status.get('completed', [])) or 'No app-flow stages completed'}\n"
             f"Production version code: {release.get('versionCode', 'unknown')}\n"
             f"Installed version: {release.get('installedVersionName', 'not verified')}\n"
             f"Rollout status: {release.get('status', 'unknown')}\n"
@@ -227,7 +239,7 @@ def report():
             f"Full run and screenshot artifact: {url}\n"
             f"Report generated (UTC): {datetime.now(timezone.utc).isoformat()}\n\n"
             'Native app version is verified; any Expo OTA update loaded is not yet identified.\n'
-            'Coverage: opening, signup, delivered email, Android link handoff, free-plan '
+            'Configured checks (later steps are blocked by earlier failures): opening, signup, delivered email, Android link handoff, free-plan '
             'onboarding, restart, saved profile name, password login.\n'
             'Not covered yet: lesson completion, speaking, purchases, iOS.\n'
             'Failed stages block later steps; a runner failure is not proof of an app bug.\n')
