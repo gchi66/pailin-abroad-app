@@ -123,6 +123,15 @@ def maestro(flow, private_dir, env):
                             '--test-output-dir', str(private_dir / 'results'),
                             str(flow)], env=env, stdout=log, stderr=log, check=True, timeout=600)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            log.flush()
+            details = (private_dir / 'maestro.log').read_text(errors='replace')[-6000:]
+            details = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', details)
+            for key, value in env.items():
+                if key.startswith('QA_') and value:
+                    details = details.replace(value, '[' + key + ']')
+            details = re.sub(r'https?://\S+', '[URL omitted]', details)
+            details = re.sub(r'(access_token|refresh_token|token_hash|token|code)=[^\s&]+', r'\1=[redacted]', details)
+            (RESULTS / 'failure-details.txt').write_text(details)
             capture_failure(env)
             raise
         finally:
@@ -141,7 +150,9 @@ def capture_failure(env):
     try:
         activities = subprocess.check_output(['adb', 'shell', 'dumpsys', 'activity', 'activities'], text=True, timeout=15)
         resumed = [line for line in activities.splitlines() if 'mResumedActivity' in line or 'topResumedActivity' in line]
-        if not any('com.pailinabroad.app/' in line for line in resumed):
+        packages = sorted(set(re.findall(r'\b([a-z][a-z0-9_.]+)/', '\n'.join(resumed))))
+        (RESULTS / 'failure-context.txt').write_text('Foreground packages: ' + ', '.join(packages))
+        if not packages or any(p in ('com.android.chrome', 'com.chrome.beta', 'org.mozilla.firefox', 'com.google.android.gms', 'com.google.android.gm') for p in packages):
             (RESULTS / 'failure-screen.txt').write_text('Failure occurred outside the native app. Browser capture omitted to protect authentication links.')
             return
         screenshot = subprocess.check_output(['adb', 'exec-out', 'screencap', '-p'], timeout=15)
