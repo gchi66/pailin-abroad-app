@@ -5,6 +5,13 @@ Maestro Cloud subscription, local computer, or physical phone is needed at runti
 GitHub minutes and artifact storage consume the repository owner's allowances.
 Set an Actions spending limit, a 30-minute job timeout, and short artifact retention.
 The overnight test is scheduled for 03:23 Bangkok; a separate report job targets 09:00 Bangkok.
+Report backups target 09:17, 09:47 and 10:17. A trusted scheduled test finishing
+after 09:00 also triggers reporting independently of the report cron. A test finishing
+earlier leaves delivery to the morning schedules. Repeated attempts check Gmail's Sent
+mail using a deterministic Message-ID and skip unchanged results already sent that day.
+A completed late result can update an earlier missing/incomplete report. These backups
+reduce reliance on one cron event; they do not guarantee delivery if GitHub drops all
+scheduled events or Gmail is unavailable.
 The full account journey and diagnostic email were validated on December 25, 2026,
 against production build 47 (2.1.8):
 [successful run](https://github.com/gchi66/pailin-abroad-app/actions/runs/51746344416).
@@ -120,10 +127,12 @@ If Gmail itself is broken, use the failed Actions run as the fallback notificati
   separate morning report targets 09:00 Bangkok (02:00 UTC). GitHub schedules are
   best effort and can be delayed or skipped; exact delivery is not guaranteed.
   The morning report identifies when today's overnight run is missing or unfinished.
-  The report job itself has no external missed-run alarm. Both workflow files must
+  The report job has backup schedules and a late-test-completion trigger, but no
+  external missed-run alarm. Both workflow files must
   exist on the default branch. Public-repository schedules can be disabled after
   60 days without repository activity. Manual test runs can opt into an immediate email. During calibration this is off
   by default. The morning report workflow can also send a report for a specific run ID.
+  Its `force_resend` input explicitly bypasses duplicate suppression.
 - Decide account cleanup/retention and analytics exclusions for the dedicated
   `+qa-` recipients. This initial version does not delete accounts or alter analytics;
   created users remain available for investigation. Audit the unique test users rather

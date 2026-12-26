@@ -4,9 +4,47 @@ import subprocess
 import tempfile
 from unittest.mock import patch
 from email.message import EmailMessage
+from datetime import datetime
 
 import android_qa
-from android_qa import confirmation_link, sanitize_diagnostics
+from android_qa import confirmation_link, sanitize_diagnostics, report_message_id, send_report_message
+
+
+class ReportDeliveryTests(unittest.TestCase):
+    def message(self):
+        message = EmailMessage()
+        message['Message-ID'] = '<test@example.com>'
+        message.set_content('Synthetic QA results')
+        return message
+
+    def test_repeated_result_has_same_id_across_utc_date_boundary(self):
+        before = datetime.fromisoformat('2026-12-25T20:30:00+00:00')
+        after = datetime.fromisoformat('2026-12-26T02:00:00+00:00')
+        identity = ('qa@gmail.com', 'owner@gmail.com', 'run/1', 'failure')
+        self.assertEqual(report_message_id(before, *identity), report_message_id(after, *identity))
+        self.assertNotEqual(report_message_id(after, *identity),
+                            report_message_id(after, *identity[:-1], 'success'))
+
+    def test_already_sent_result_does_not_send_again(self):
+        with patch.object(android_qa, 'gmail', return_value={'messages': [{'id': 'sent'}]}) as api:
+            self.assertFalse(send_report_message(self.message(), 'token', deduplicate=True))
+            self.assertEqual(api.call_count, 1)
+            self.assertIn('rfc822msgid', api.call_args.args[0])
+
+    def test_unsent_result_sends_and_query_failure_does_not_send_blindly(self):
+        with patch.object(android_qa, 'gmail', side_effect=[{}, {'id': 'new'}]) as api:
+            self.assertTrue(send_report_message(self.message(), 'token', deduplicate=True))
+            self.assertEqual(api.call_args.args[0], 'messages/send')
+        with patch.object(android_qa, 'gmail', side_effect=OSError('unavailable')) as api:
+            with self.assertRaises(OSError):
+                send_report_message(self.message(), 'token', deduplicate=True)
+            self.assertEqual(api.call_count, 1)
+
+    def test_explicit_resend_bypasses_duplicate_query(self):
+        with patch.object(android_qa, 'gmail', return_value={'id': 'new'}) as api:
+            self.assertTrue(send_report_message(self.message(), 'token', deduplicate=True, force=True))
+            self.assertEqual(api.call_count, 1)
+            self.assertEqual(api.call_args.args[0], 'messages/send')
 
 
 class FailureDiagnosticsTests(unittest.TestCase):

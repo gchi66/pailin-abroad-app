@@ -12,6 +12,19 @@ WORKFLOW = 'android-daily-qa.yml'
 RESULTS = Path('qa-results')
 
 
+def morning_gate(now, trigger):
+    # A late overnight completion is an independent trigger after 09:00.
+    # An early completion leaves delivery to the morning schedules.
+    return trigger != 'workflow_run' or now.astimezone(ZoneInfo('Asia/Bangkok')).hour >= 9
+
+
+def gate():
+    send = morning_gate(datetime.now(ZoneInfo('Asia/Bangkok')), os.environ.get('QA_REPORT_TRIGGER'))
+    with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+        output.write('send=' + str(send).lower() + '\n')
+    print('Morning report eligible.' if send else 'Overnight test finished before 09:00 Bangkok; morning schedules will send the report.')
+
+
 def gh(*args):
     result = subprocess.run(['gh', *args], text=True, capture_output=True, timeout=60, check=True)
     return result.stdout
@@ -54,8 +67,13 @@ def collect():
 
 if __name__ == '__main__':
     try:
-        collect()
+        if len(sys.argv) > 1 and sys.argv[1] == 'gate':
+            gate()
+        else:
+            collect()
     except Exception as error:
+        if len(sys.argv) > 1 and sys.argv[1] == 'gate':
+            raise
         # Still send a clear failure report if collection itself fails.
         RESULTS.mkdir(exist_ok=True)
         (RESULTS / 'status.json').write_text(json.dumps({

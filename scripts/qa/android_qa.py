@@ -1,5 +1,6 @@
 """Cloud Android QA orchestration. Standard library only; never prints auth URLs."""
 import base64
+import hashlib
 import html
 import io
 import json
@@ -21,6 +22,7 @@ from email.parser import BytesParser
 from email.utils import getaddresses
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
+from zoneinfo import ZoneInfo
 
 RESULTS = Path('qa-results')
 REQUIRED = ('QA_GMAIL_ADDRESS', 'QA_GMAIL_CLIENT_ID', 'QA_GMAIL_CLIENT_SECRET',
@@ -280,6 +282,26 @@ def diagnostic_bundle(directory):
     return buffer.getvalue()
 
 
+def report_message_id(now, sender, recipient, source_url, conclusion):
+    day = now.astimezone(ZoneInfo('Asia/Bangkok')).date().isoformat()
+    # One message per date/result. A late completed test can still update an
+    # earlier missing/incomplete report, without resending unchanged results.
+    identity = json.dumps([sender, recipient, source_url, conclusion])
+    suffix = hashlib.sha256(identity.encode()).hexdigest()[:24]
+    return f'<pailin-android-qa.{day}.{suffix}@gmail.com>'
+
+
+def send_report_message(message, token, deduplicate=False, force=False):
+    if deduplicate and not force:
+        query = urlencode({'q': 'in:sent rfc822msgid:' + message['Message-ID'].strip('<>'), 'maxResults': 1})
+        if gmail('messages?' + query, token).get('messages'):
+            print('This daily result was already emailed; skipping duplicate.', flush=True)
+            return False
+    gmail('messages/send', token, {'raw': base64.urlsafe_b64encode(message.as_bytes()).decode()})
+    print('Diagnostic email sent.', flush=True)
+    return True
+
+
 def report():
     RESULTS.mkdir(exist_ok=True)
     status_file = RESULTS / 'status.json'
@@ -322,6 +344,9 @@ def report():
         message['From'] = os.environ['QA_GMAIL_ADDRESS']
         message['To'] = os.environ['QA_REPORT_TO']
         message['Subject'] = f'Pailin Android QA: {outcome}'
+        message['Message-ID'] = report_message_id(datetime.now(timezone.utc),
+            os.environ['QA_GMAIL_ADDRESS'], os.environ['QA_REPORT_TO'],
+            os.environ.get('QA_SOURCE_RUN_URL', ''), os.environ.get('QA_SOURCE_CONCLUSION', 'missing'))
         message.set_content(body)
         bundle = diagnostic_bundle(RESULTS)
         if len(bundle) <= 12_000_000:
@@ -334,8 +359,9 @@ def report():
             path = RESULTS / name
             if path.exists() and path.stat().st_size < 2_000_000:
                 message.add_attachment(path.read_bytes(), maintype='image', subtype='png', filename=name)
-        gmail('messages/send', gmail_token(), {
-            'raw': base64.urlsafe_b64encode(message.as_bytes()).decode()})
+        send_report_message(message, gmail_token(),
+                            deduplicate=os.environ.get('QA_DEDUPLICATE_REPORTS') == '1',
+                            force=os.environ.get('QA_FORCE_REPORT') == 'true')
 
 
 def main():
