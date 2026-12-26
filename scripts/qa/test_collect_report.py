@@ -1,10 +1,16 @@
 from datetime import datetime
 import unittest
 
-from collect_report import morning_gate, todays_run
+from collect_report import matching_runs, morning_gate, todays_run
 
 
 class BangkokMorningReportTests(unittest.TestCase):
+    def test_scheduler_check_cannot_pick_an_unrelated_passing_manual_run(self):
+        runs = [{'id': 1, 'display_title': 'Android account journey', 'conclusion': 'success'},
+                {'id': 2, 'display_title': 'scheduled-probe-20261226'}]
+        self.assertEqual(matching_runs(runs, 'scheduled-probe-20261226'), [runs[1]])
+        self.assertEqual(matching_runs(runs, 'missing-check'), [])
+
     def test_completion_fallback_does_not_send_before_morning(self):
         early = datetime.fromisoformat('2026-12-25T20:45:00+00:00')
         self.assertFalse(morning_gate(early, 'workflow_run'))

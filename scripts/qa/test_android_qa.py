@@ -70,6 +70,8 @@ class ReportDeliveryTests(unittest.TestCase):
         self.assertEqual(report_message_id(before, *identity), report_message_id(after, *identity))
         self.assertNotEqual(report_message_id(after, *identity),
                             report_message_id(after, *identity[:-1], 'success'))
+        self.assertNotEqual(report_message_id(after, *identity),
+                            report_message_id(after, *identity, context='scheduler-check'))
 
     def test_already_sent_result_does_not_send_again(self):
         for saved in (self.saved(key='test-key'),

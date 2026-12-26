@@ -37,6 +37,10 @@ def todays_run(runs, now):
     return max(candidates, key=lambda r: r['created_at']) if candidates else None
 
 
+def matching_runs(runs, name=None):
+    return [run for run in runs if not name or run.get('display_title') == name]
+
+
 def collect():
     RESULTS.mkdir(exist_ok=True)
     run_id = os.environ.get('QA_TEST_RUN_ID')
@@ -44,10 +48,15 @@ def collect():
         run = json.loads(gh('api', f'repos/{REPO}/actions/runs/{run_id}'))
         run['conclusion'] = os.environ.get('QA_TEST_CONCLUSION') or run.get('conclusion')
     else:
-        runs = json.loads(gh('api', f'repos/{REPO}/actions/workflows/{WORKFLOW}/runs?event=schedule&per_page=15'))['workflow_runs']
+        event = os.environ.get('QA_TEST_EVENT', 'schedule')
+        if event not in ('schedule', 'workflow_dispatch'):
+            raise ValueError('Unsupported QA test event')
+        runs = json.loads(gh('api', f'repos/{REPO}/actions/workflows/{WORKFLOW}/runs?event={event}&per_page=30'))['workflow_runs']
+        runs = matching_runs(runs, os.environ.get('QA_TEST_RUN_NAME'))
         run = todays_run(runs, datetime.now(ZoneInfo('Asia/Bangkok')))
     if not run:
-        status = {'passed': False, 'stage': 'No overnight QA run found for today; the schedule may have been delayed or skipped'}
+        label = 'scheduler check' if os.environ.get('QA_TEST_RUN_NAME') else 'overnight QA'
+        status = {'passed': False, 'stage': f'No {label} run found for today; the schedule may have been delayed or skipped'}
     else:
         artifact_name = f"android-qa-{run['id']}-{run['run_attempt']}"
         try:
@@ -63,6 +72,12 @@ def collect():
             output.write('QA_SOURCE_RUN_URL=' + run['html_url'] + '\n')
             output.write('QA_SOURCE_CONCLUSION=' + (run.get('conclusion') or run.get('status', 'unknown')) + '\n')
     (RESULTS / 'status.json').write_text(json.dumps(status))
+    if os.environ.get('QA_SCHEDULER_PROBE_TARGETS'):
+        probe = {'targets_utc': json.loads(os.environ['QA_SCHEDULER_PROBE_TARGETS']),
+                 'test_run_created_at': run.get('created_at') if run else None,
+                 'test_run_status': run.get('status') if run else 'missing',
+                 'report_collected_at': datetime.now(ZoneInfo('Asia/Bangkok')).isoformat()}
+        (RESULTS / 'scheduler-check.json').write_text(json.dumps(probe, indent=2))
 
 
 if __name__ == '__main__':

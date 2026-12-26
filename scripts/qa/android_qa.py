@@ -321,6 +321,7 @@ def diagnostic_bundle(directory):
     names = {'status.json', 'production-release.json', 'report.txt',
              'failure-details.txt', 'failure-context.txt', 'failure-screen.txt', 'browser-setup-first-attempt.txt',
              'handoff-progress.json', 'handoff-screen.json',
+             'scheduler-check.json',
              'failure-native-screen.png', '01-opening.png', '02-email-requested.png',
              '03-email-confirmed.png', '04-avatar.png', '05-free-plan.png',
              '06-account-ready.png', '07-home.png', '08-profile-after-restart.png',
@@ -334,11 +335,14 @@ def diagnostic_bundle(directory):
     return buffer.getvalue()
 
 
-def report_message_id(now, sender, recipient, source_url, conclusion):
+def report_message_id(now, sender, recipient, source_url, conclusion, context=''):
     day = now.astimezone(ZoneInfo('Asia/Bangkok')).date().isoformat()
     # One message per date/result. A late completed test can still update an
     # earlier missing/incomplete report, without resending unchanged results.
-    identity = json.dumps([sender, recipient, source_url, conclusion])
+    parts = [sender, recipient, source_url, conclusion]
+    if context:
+        parts.append(context)
+    identity = json.dumps(parts)
     suffix = hashlib.sha256(identity.encode()).hexdigest()[:24]
     return f'<pailin-android-qa.{day}.{suffix}@gmail.com>'
 
@@ -427,6 +431,9 @@ def report():
              'Passwords, OAuth credentials, live authentication URLs, and APK binaries are excluded.\n')
     if status.get('warnings'):
         body += '\nWarnings: ' + '; '.join(status['warnings']) + '\n'
+    probe_file = RESULTS / 'scheduler-check.json'
+    if probe_file.exists():
+        body += '\nOne-off scheduler check (planned and actual timings):\n' + probe_file.read_text() + '\n'
     (RESULTS / 'report.txt').write_text(body)
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
@@ -440,7 +447,8 @@ def report():
         message['Subject'] = f'Pailin Android QA: {outcome}'
         message['Message-ID'] = report_message_id(datetime.now(timezone.utc),
             os.environ['QA_GMAIL_ADDRESS'], os.environ['QA_REPORT_TO'],
-            os.environ.get('QA_SOURCE_RUN_URL', ''), os.environ.get('QA_SOURCE_CONCLUSION', 'missing'))
+            os.environ.get('QA_SOURCE_RUN_URL', ''), os.environ.get('QA_SOURCE_CONCLUSION', 'missing'),
+            context=os.environ.get('QA_TEST_RUN_NAME', ''))
         message['X-Pailin-QA-Report-Key'] = message['Message-ID'].strip('<>')
         message.set_content(body + '\nReport key: ' + message['X-Pailin-QA-Report-Key'] + '\n')
         bundle = diagnostic_bundle(RESULTS)

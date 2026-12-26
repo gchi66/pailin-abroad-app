@@ -1,0 +1,70 @@
+name: Android QA one-off scheduler check
+
+on:
+  schedule:
+    - cron: '3 8 26 12 *' # Dec 26, 2026 at 15:03 Bangkok: start test
+    - cron: '18 8 26 12 *' # Dec 26, 2026 at 15:18 Bangkok: email report
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  date-window:
+    runs-on: ubuntu-latest
+    outputs:
+      active: ${{ steps.date.outputs.active }}
+    steps:
+      - name: Expire this check after December 26, 2026
+        id: date
+        run: |
+          python3 - <<'PY'
+          import os
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          active = datetime.now(ZoneInfo('Asia/Bangkok')).date().isoformat() == '2026-12-26'
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write('active=' + str(active).lower() + '\n')
+          PY
+
+  start-test:
+    needs: date-window
+    if: needs.date-window.outputs.active == 'true' && github.event.schedule == '3 8 26 12 *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Start a fresh account journey without immediate email
+        run: gh workflow run android-daily-qa.yml --repo gchi66/pailin-abroad-app --ref master -f email_report=false -f scheduler_probe=scheduled-probe-20261226
+
+  send-report:
+    needs: date-window
+    if: needs.date-window.outputs.active == 'true' && github.event.schedule == '18 8 26 12 *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: android-qa-morning-report
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      QA_TEST_EVENT: workflow_dispatch
+      QA_TEST_RUN_NAME: scheduled-probe-20261226
+      QA_SCHEDULER_PROBE_TARGETS: '{"test":"2026-12-26T08:03:00Z","report":"2026-12-26T08:18:00Z"}'
+      QA_DEDUPLICATE_REPORTS: '1'
+      QA_GMAIL_ADDRESS: ${{ secrets.QA_GMAIL_ADDRESS }}
+      QA_GMAIL_CLIENT_ID: ${{ secrets.QA_GMAIL_CLIENT_ID }}
+      QA_GMAIL_CLIENT_SECRET: ${{ secrets.QA_GMAIL_CLIENT_SECRET }}
+      QA_GMAIL_REFRESH_TOKEN: ${{ secrets.QA_GMAIL_REFRESH_TOKEN }}
+      QA_REPORT_TO: ${{ secrets.QA_REPORT_TO }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Collect only this scheduler check's result
+        run: python3 scripts/qa/collect_report.py
+      - name: Email result or explicitly report a missing or delayed test
+        run: python3 scripts/qa/android_qa.py report

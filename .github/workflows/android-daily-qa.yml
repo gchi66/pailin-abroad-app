@@ -1,4 +1,5 @@
 name: Android signup QA
+run-name: ${{ inputs.scheduler_probe || 'Android account journey' }}
 
 on:
   workflow_dispatch:
@@ -7,6 +8,10 @@ on:
         description: Send an immediate email for this manual test
         type: boolean
         default: false
+      scheduler_probe:
+        description: Optional identifier for an isolated scheduler check
+        type: string
+        default: ''
   schedule:
     - cron: '23 20 * * *' # 03:23 Bangkok the following day
 
