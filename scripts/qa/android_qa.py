@@ -134,6 +134,42 @@ def sanitize_diagnostics(text, env):
                   r'\1=[redacted]', text)
 
 
+def handoff_progress(log):
+    """Export fixed command names/statuses only; never copy auth log text."""
+    progress = {}
+    for line in re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', log).splitlines():
+        match = re.search(r'\b(COMPLETED|FAILED|WARNED|SKIPPED|RUNNING)\b\s*$', line)
+        if not match:
+            continue
+        if 'Open link' in line:
+            key = 'open_delivered_email_link'
+        elif 'Tap on' in line and 'เปิดแอป Pailin Abroad' in line:
+            key = 'tap_callback_open_app'
+        elif 'Tap on' in line and re.search(r'["\x27]Open["\x27]', line):
+            key = 'tap_browser_confirmation'
+        elif 'Wait until' in line and 'Ready for takeoff' in line:
+            key = 'wait_for_handoff_screen'
+        else:
+            continue
+        progress[key] = match.group(1)
+    return progress
+
+
+def handoff_flow(link):
+    ready = json.dumps(r'Ready for takeoff\?')
+    callback_or_app = json.dumps(r'(เปิดแอป Pailin Abroad|Ready for takeoff\?|Open)', ensure_ascii=False)
+    prompt_or_app = json.dumps(r'(Ready for takeoff\?|Open)')
+    return ('appId: com.pailinabroad.app\n---\n- openLink:\n'
+            '    link: ' + json.dumps(link) + '\n    browser: true\n'
+            '- extendedWaitUntil:\n    visible: ' + callback_or_app + '\n    timeout: 90000\n'
+            '- runFlow:\n    when:\n      visible: "เปิดแอป Pailin Abroad"\n'
+            '    commands:\n      - tapOn: "เปิดแอป Pailin Abroad"\n'
+            '- extendedWaitUntil:\n    visible: ' + prompt_or_app + '\n    timeout: 60000\n'
+            '- runFlow:\n    when:\n      visible: "Open"\n'
+            '    commands:\n      - tapOn: "Open"\n'
+            '- extendedWaitUntil:\n    visible: ' + ready + '\n    timeout: 90000\n')
+
+
 def maestro(flow, private_dir, env, timeout=600):
     # CLI reports can contain passwords, confirmation URLs, and auth screen captures.
     # Keep ALL diagnostics private; publish only our explicit milestone screenshots.
@@ -167,6 +203,9 @@ def maestro(flow, private_dir, env, timeout=600):
             capture_failure(env)
             raise
         finally:
+            if flow.name == 'handoff.yaml':
+                progress = handoff_progress((private_dir / 'maestro.log').read_text(errors='replace'))
+                (RESULTS / 'handoff-progress.json').write_text(json.dumps(progress))
             # Maestro versions nest explicit captures within their artifact bundle.
             # Export ONLY our named checkpoints, never automatic auth diagnostics.
             checkpoints = {'01-opening.png', '02-email-requested.png', '03-email-confirmed.png',
@@ -194,6 +233,15 @@ def capture_failure(env):
             (RESULTS / 'failure-native-screen.png').write_bytes(screenshot)
         subprocess.run(['adb', 'shell', 'uiautomator', 'dump', '/sdcard/qa-window.xml'], capture_output=True, timeout=20, check=True)
         tree = subprocess.check_output(['adb', 'exec-out', 'cat', '/sdcard/qa-window.xml'], timeout=15)
+        if 'handoff' in stage:
+            nodes = list(ET.fromstring(tree).iter('node'))
+            # A short fixed classification is safe even when the address bar is not.
+            texts = {node.get('text', '') for node in nodes}
+            page = ('native_app' if 'com.pailinabroad.app' in packages else
+                    'callback_open_app_button' if 'เปิดแอป Pailin Abroad' in texts else
+                    'callback_invalid_link' if 'ไม่สามารถเปิดลิงก์นี้ได้' in texts else
+                    'chrome_start_page' if 'Discover' in texts else 'other')
+            (RESULTS / 'handoff-screen.json').write_text(json.dumps({'screen': page}))
         labels = []
         for node in ET.fromstring(tree).iter('node'):
             if node.get('password') == 'true':
@@ -249,11 +297,7 @@ def run():
         # Use the delivered URL unchanged, on the SAME emulator. No admin login,
         # token extraction, custom-scheme rewriting, or forced link verification.
         handoff = private / 'handoff.yaml'
-        handoff.write_text('appId: com.pailinabroad.app\n---\n- openLink:\n'
-                           '    link: ' + json.dumps(link) + '\n    browser: true\n'
-                           "- tapOn:\n    text: 'เปิดแอป Pailin Abroad'\n    optional: true\n"
-                           '- tapOn:\n    text: Open\n    optional: true\n'
-                           '- extendedWaitUntil:\n    visible: "Ready for takeoff\\\\?"\n    timeout: 90000\n')
+        handoff.write_text(handoff_flow(link))
         handoff.chmod(0o600)
         maestro(handoff, private, env)
         save_status('Free-plan onboarding and home')
@@ -269,6 +313,7 @@ def diagnostic_bundle(directory):
     """Only package our collected, sanitized outputs; never include APKs or credentials."""
     names = {'status.json', 'production-release.json', 'report.txt',
              'failure-details.txt', 'failure-context.txt', 'failure-screen.txt', 'browser-setup-first-attempt.txt',
+             'handoff-progress.json', 'handoff-screen.json',
              'failure-native-screen.png', '01-opening.png', '02-email-requested.png',
              '03-email-confirmed.png', '04-avatar.png', '05-free-plan.png',
              '06-account-ready.png', '07-home.png', '08-profile-after-restart.png',

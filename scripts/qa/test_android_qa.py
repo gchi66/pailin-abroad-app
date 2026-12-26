@@ -1,5 +1,6 @@
 import unittest
 import base64
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -9,6 +10,28 @@ from datetime import datetime
 
 import android_qa
 from android_qa import confirmation_link, sanitize_diagnostics, report_message_id, send_report_message
+
+
+class HandoffDiagnosticsTests(unittest.TestCase):
+    def test_trace_exports_only_fixed_step_names_and_outcomes(self):
+        log = ('Open link "https://auth.example/verify?token=do-not-publish"... COMPLETED\n'
+               'Tap on "เปิดแอป Pailin Abroad"... COMPLETED\n'
+               'Tap on "Open"... COMPLETED\n'
+               'Wait until "Ready for takeoff" is visible... FAILED\n'
+               'ERROR access_token=private-session\n')
+        result = android_qa.handoff_progress(log)
+        self.assertEqual(result, {'open_delivered_email_link': 'COMPLETED',
+                                 'tap_callback_open_app': 'COMPLETED',
+                                 'tap_browser_confirmation': 'COMPLETED',
+                                 'wait_for_handoff_screen': 'FAILED'})
+        self.assertNotIn('token', json.dumps(result))
+        self.assertNotIn('auth.example', json.dumps(result))
+
+    def test_delivered_url_is_not_rewritten_by_flow_generation(self):
+        link = 'https://project.supabase.co/auth/v1/verify?token=example&type=signup&redirect_to=https%3A%2F%2Fexample.com%2Fauth%2Fcallback'
+        flow = android_qa.handoff_flow(link)
+        encoded_link = next(line.strip()[6:] for line in flow.splitlines() if line.strip().startswith('link: '))
+        self.assertEqual(json.loads(encoded_link), link)
 
 
 class ReportDeliveryTests(unittest.TestCase):

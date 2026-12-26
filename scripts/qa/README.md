@@ -106,6 +106,10 @@ the published APK: its labels may differ from the current source.
 Chrome first-run setup may retry once before signup starts. A recovered attempt is
 flagged in the report, with its sanitized failure details retained. Account creation
 and app journeys do not retry automatically.
+The handoff waits explicitly for the callback button, browser confirmation, or native
+takeoff screen before advancing. It never reopens a potentially single-use email link.
+`handoff-progress.json` contains only fixed command names/outcomes, and a failed handoff
+also records a fixed screen classification. Raw authentication logs/URLs remain private.
 
 Milestone screenshots, a status report, and native-app failure screenshots/labels are uploaded for three days.
 Raw CLI output, automatic diagnostics, passwords, and confirmation URLs stay in temporary
