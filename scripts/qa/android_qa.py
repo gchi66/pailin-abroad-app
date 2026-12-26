@@ -291,10 +291,52 @@ def report_message_id(now, sender, recipient, source_url, conclusion):
     return f'<pailin-android-qa.{day}.{suffix}@gmail.com>'
 
 
+def plain_text_parts(payload):
+    if payload.get('mimeType') == 'text/plain' and payload.get('body', {}).get('data'):
+        yield base64.urlsafe_b64decode(payload['body']['data'] + '===').decode(errors='replace')
+    for part in payload.get('parts', []):
+        yield from plain_text_parts(part)
+
+
+def normalized_report_body(body):
+    return '\n'.join(line.rstrip() for line in body.splitlines()
+                     if not line.startswith(('Report generated (UTC):', 'Report key:'))).strip()
+
+
+def report_already_sent(message, token):
+    # Gmail may replace Message-ID, and search indexing can lag. List Sent mail
+    # directly and check our retained key/body instead of searching Message-ID.
+    key = message['X-Pailin-QA-Report-Key']
+    today = datetime.now(ZoneInfo('Asia/Bangkok')).date()
+    expected_body = normalized_report_body(message.get_body(preferencelist=('plain',)).get_content())
+    expected_to = {address.lower() for _, address in getaddresses([message['To']])}
+    expected_from = {address.lower() for _, address in getaddresses([message['From']])}
+    sent = gmail('messages?' + urlencode({'labelIds': 'SENT', 'maxResults': 100}), token)
+    for item in sent.get('messages', []):
+        saved = gmail('messages/' + item['id'] + '?format=full', token)
+        day = datetime.fromtimestamp(int(saved['internalDate']) / 1000, ZoneInfo('Asia/Bangkok')).date()
+        if day != today:
+            continue
+        payload = saved.get('payload', {})
+        headers = {header['name'].lower(): header['value'] for header in payload.get('headers', [])}
+        if ({address.lower() for _, address in getaddresses([headers.get('to', '')])} != expected_to
+                or {address.lower() for _, address in getaddresses([headers.get('from', '')])} != expected_from
+                or headers.get('subject') != message['Subject']):
+            continue
+        text = '\n'.join(plain_text_parts(payload))
+        if headers.get('x-pailin-qa-report-key') == key or f'Report key: {key}' in text:
+            return True
+        # Migration: recognize today's reports sent before report keys existed.
+        # New keyed reports with a different result must not be suppressed.
+        if (not headers.get('x-pailin-qa-report-key') and 'Report key:' not in text
+                and normalized_report_body(text) == expected_body):
+            return True
+    return False
+
+
 def send_report_message(message, token, deduplicate=False, force=False):
     if deduplicate and not force:
-        query = urlencode({'q': 'in:sent rfc822msgid:' + message['Message-ID'].strip('<>'), 'maxResults': 1})
-        if gmail('messages?' + query, token).get('messages'):
+        if report_already_sent(message, token):
             print('This daily result was already emailed; skipping duplicate.', flush=True)
             return False
     gmail('messages/send', token, {'raw': base64.urlsafe_b64encode(message.as_bytes()).decode()})
@@ -347,13 +389,15 @@ def report():
         message['Message-ID'] = report_message_id(datetime.now(timezone.utc),
             os.environ['QA_GMAIL_ADDRESS'], os.environ['QA_REPORT_TO'],
             os.environ.get('QA_SOURCE_RUN_URL', ''), os.environ.get('QA_SOURCE_CONCLUSION', 'missing'))
-        message.set_content(body)
+        message['X-Pailin-QA-Report-Key'] = message['Message-ID'].strip('<>')
+        message.set_content(body + '\nReport key: ' + message['X-Pailin-QA-Report-Key'] + '\n')
         bundle = diagnostic_bundle(RESULTS)
         if len(bundle) <= 12_000_000:
             message.add_attachment(bundle, maintype='application', subtype='zip', filename='qa-diagnostics.zip')
         else:
             # Large future bundles remain downloadable from the authenticated run link.
-            message.set_content(body.replace('are attached in qa-diagnostics.zip', 'are available at the full run link (email attachment size exceeded)'))
+            message.set_content(body.replace('are attached in qa-diagnostics.zip', 'are available at the full run link (email attachment size exceeded)')
+                                + '\nReport key: ' + message['X-Pailin-QA-Report-Key'] + '\n')
         # Attach a small selection; all explicit milestones are in the GitHub artifact.
         for name in ('03-email-confirmed.png', '07-home.png', '09-profile-after-login.png', 'failure-native-screen.png'):
             path = RESULTS / name

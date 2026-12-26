@@ -1,4 +1,5 @@
 import unittest
+import base64
 from pathlib import Path
 import subprocess
 import tempfile
@@ -14,8 +15,22 @@ class ReportDeliveryTests(unittest.TestCase):
     def message(self):
         message = EmailMessage()
         message['Message-ID'] = '<test@example.com>'
+        message['X-Pailin-QA-Report-Key'] = 'test-key'
+        message['From'] = 'qa@gmail.com'
+        message['To'] = 'owner@gmail.com'
+        message['Subject'] = 'Pailin Android QA: FAILED'
         message.set_content('Synthetic QA results')
         return message
+
+    def saved(self, body='Synthetic QA results', key=None):
+        headers = [{'name': name, 'value': value} for name, value in self.message().items()
+                   if name.lower() not in ('message-id', 'x-pailin-qa-report-key')]
+        headers.append({'name': 'Message-ID', 'value': '<rewritten@mail.gmail.com>'})
+        if key:
+            headers.append({'name': 'X-Pailin-QA-Report-Key', 'value': key})
+        return {'internalDate': str(int(datetime.now().timestamp() * 1000)),
+                'payload': {'mimeType': 'text/plain', 'headers': headers,
+                            'body': {'data': base64.urlsafe_b64encode(body.encode()).decode()}}}
 
     def test_repeated_result_has_same_id_across_utc_date_boundary(self):
         before = datetime.fromisoformat('2026-12-25T20:30:00+00:00')
@@ -26,10 +41,25 @@ class ReportDeliveryTests(unittest.TestCase):
                             report_message_id(after, *identity[:-1], 'success'))
 
     def test_already_sent_result_does_not_send_again(self):
-        with patch.object(android_qa, 'gmail', return_value={'messages': [{'id': 'sent'}]}) as api:
-            self.assertFalse(send_report_message(self.message(), 'token', deduplicate=True))
-            self.assertEqual(api.call_count, 1)
-            self.assertIn('rfc822msgid', api.call_args.args[0])
+        for saved in (self.saved(key='test-key'),
+                      self.saved(body='Synthetic QA results\nReport key: test-key'),
+                      self.saved()):
+            with self.subTest(saved=saved), patch.object(android_qa, 'gmail', side_effect=[
+                    {'messages': [{'id': 'sent'}]}, saved]) as api:
+                self.assertFalse(send_report_message(self.message(), 'token', deduplicate=True))
+                self.assertEqual(api.call_count, 2)
+                self.assertIn('labelIds=SENT', api.call_args_list[0].args[0])
+
+    def test_different_key_or_recipient_does_not_suppress_updated_result(self):
+        wrong_recipient = self.saved(key='test-key')
+        for header in wrong_recipient['payload']['headers']:
+            if header['name'] == 'To':
+                header['value'] = 'someone-else@gmail.com'
+        for saved in (self.saved(key='different-result'), wrong_recipient):
+            with self.subTest(saved=saved), patch.object(android_qa, 'gmail', side_effect=[
+                    {'messages': [{'id': 'sent'}]}, saved, {'id': 'new'}]) as api:
+                self.assertTrue(send_report_message(self.message(), 'token', deduplicate=True))
+                self.assertEqual(api.call_args.args[0], 'messages/send')
 
     def test_unsent_result_sends_and_query_failure_does_not_send_blindly(self):
         with patch.object(android_qa, 'gmail', side_effect=[{}, {'id': 'new'}]) as api:

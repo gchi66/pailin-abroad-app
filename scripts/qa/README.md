@@ -7,8 +7,9 @@ Set an Actions spending limit, a 30-minute job timeout, and short artifact reten
 The overnight test is scheduled for 03:23 Bangkok; a separate report job targets 09:00 Bangkok.
 Report backups target 09:17, 09:47 and 10:17. A trusted scheduled test finishing
 after 09:00 also triggers reporting independently of the report cron. A test finishing
-earlier leaves delivery to the morning schedules. Repeated attempts check Gmail's Sent
-mail using a deterministic Message-ID and skip unchanged results already sent that day.
+earlier leaves delivery to the morning schedules. Repeated attempts inspect Gmail's Sent
+mail using a deterministic report key in the header/body, and skip unchanged results
+already sent that day. This does not rely on Gmail retaining Message-ID or search indexing.
 A completed late result can update an earlier missing/incomplete report. These backups
 reduce reliance on one cron event; they do not guarantee delivery if GitHub drops all
 scheduled events or Gmail is unavailable.
