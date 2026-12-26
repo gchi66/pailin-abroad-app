@@ -7,6 +7,10 @@ on:
         description: Optional manual test run ID (blank uses today's overnight run)
         type: string
         default: ''
+      source_run_name:
+        description: Optional exact run name from an external scheduler
+        type: string
+        default: ''
       force_resend:
         description: Resend even if this result has already been emailed today
         type: boolean
@@ -37,6 +41,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       QA_TEST_RUN_ID: ${{ inputs.source_run_id }}
+      QA_TEST_RUN_NAME: ${{ inputs.source_run_name }}
+      QA_TEST_EVENT: ${{ inputs.source_run_name && 'workflow_dispatch' || 'schedule' }}
       QA_REPORT_TRIGGER: ${{ github.event_name }}
       QA_DEDUPLICATE_REPORTS: '1'
       QA_FORCE_REPORT: ${{ inputs.force_resend }}
