@@ -12,8 +12,6 @@ on:
         description: Optional identifier for an isolated scheduler check
         type: string
         default: ''
-  schedule:
-    - cron: '23 20 * * *' # 03:23 Bangkok the following day
 
 permissions:
   contents: read

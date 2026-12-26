@@ -5,14 +5,15 @@ Maestro Cloud subscription, local computer, or physical phone is needed at runti
 GitHub minutes and artifact storage consume the repository owner's allowances.
 Set an Actions spending limit, a 30-minute job timeout, and short artifact retention.
 The overnight test is scheduled for 03:23 Bangkok; a separate report job targets 09:00 Bangkok.
-Report backups target 09:17, 09:47 and 10:17. A trusted scheduled test finishing
-after 09:00 also triggers reporting independently of the report cron. A test finishing
-earlier leaves delivery to the morning schedules. Repeated attempts inspect Gmail's Sent
+Supabase Cron owns these timers after the user enables its installed daily jobs.
+GitHub cron was removed after repeated missed/delayed triggers. The user confirmed
+the dated Supabase scheduler check and diagnostic email worked on December 26.
+See `EXTERNAL_SCHEDULER.md` for setup and activation details.
+Repeated attempts inspect Gmail's Sent
 mail using a deterministic report key in the header/body, and skip unchanged results
 already sent that day. This does not rely on Gmail retaining Message-ID or search indexing.
-A completed late result can update an earlier missing/incomplete report. These backups
-reduce reliance on one cron event; they do not guarantee delivery if GitHub drops all
-scheduled events or Gmail is unavailable.
+A completed late result can update an earlier missing/incomplete report. Supabase
+dispatch acceptance, GitHub runner queues and Gmail delivery still need monitoring.
 The full account journey and diagnostic email were validated on December 25, 2026,
 against production build 47 (2.1.8):
 [successful run](https://github.com/gchi66/pailin-abroad-app/actions/runs/51746344416).

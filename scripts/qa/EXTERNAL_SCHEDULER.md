@@ -1,7 +1,9 @@
 # Prepared replacement for GitHub cron
 
-Status: user approved the switch and restricted-token storage on December 26.
-Supabase deployment/activation is pending; the user will perform the dashboard setup.
+Status: user completed the Vault/SQL dashboard setup and confirmed the Supabase
+one-off scheduler check and email worked on December 26. Daily activation is the
+remaining dashboard SQL step. GitHub cron triggers have been removed, and its
+temporary one-off workflow is disabled, to avoid duplicate runs after activation.
 
 On December 26, the 15:03/15:18 Bangkok GitHub cron check had produced no
 workflow runs by 15:32. A morning-report cron had only started at 14:59.
