@@ -141,13 +141,20 @@ def handoff_progress(log):
         match = re.search(r'\b(COMPLETED|FAILED|WARNED|SKIPPED|RUNNING)\b\s*$', line)
         if not match:
             continue
-        if 'Open link' in line:
+        fixed_labels = {'QA_HANDOFF_OPEN_LINK': 'open_delivered_email_link',
+                        'QA_HANDOFF_WAIT_CALLBACK': 'wait_for_callback_or_app',
+                        'QA_HANDOFF_WAIT_CONFIRMATION': 'wait_for_confirmation_or_app',
+                        'QA_HANDOFF_WAIT_NATIVE': 'wait_for_native_takeoff'}
+        labeled = next((key for label, key in fixed_labels.items() if label in line), None)
+        if labeled:
+            key = labeled
+        elif 'Open link' in line or re.search(r'Open https?://.* in browser', line):
             key = 'open_delivered_email_link'
         elif 'Tap on' in line and 'เปิดแอป Pailin Abroad' in line:
             key = 'tap_callback_open_app'
         elif 'Tap on' in line and re.search(r'["\x27]Open["\x27]', line):
             key = 'tap_browser_confirmation'
-        elif 'Wait until' in line and 'Ready for takeoff' in line:
+        elif ('Wait until' in line or 'Assert that' in line) and 'Ready for takeoff' in line:
             key = 'wait_for_handoff_screen'
         else:
             continue
@@ -160,14 +167,14 @@ def handoff_flow(link):
     callback_or_app = json.dumps(r'(เปิดแอป Pailin Abroad|Ready for takeoff\?|Open)', ensure_ascii=False)
     prompt_or_app = json.dumps(r'(Ready for takeoff\?|Open)')
     return ('appId: com.pailinabroad.app\n---\n- openLink:\n'
-            '    link: ' + json.dumps(link) + '\n    browser: true\n'
-            '- extendedWaitUntil:\n    visible: ' + callback_or_app + '\n    timeout: 90000\n'
+            '    link: ' + json.dumps(link) + '\n    browser: true\n    label: QA_HANDOFF_OPEN_LINK\n'
+            '- extendedWaitUntil:\n    visible: ' + callback_or_app + '\n    timeout: 90000\n    label: QA_HANDOFF_WAIT_CALLBACK\n'
             '- runFlow:\n    when:\n      visible: "เปิดแอป Pailin Abroad"\n'
             '    commands:\n      - tapOn: "เปิดแอป Pailin Abroad"\n'
-            '- extendedWaitUntil:\n    visible: ' + prompt_or_app + '\n    timeout: 60000\n'
+            '- extendedWaitUntil:\n    visible: ' + prompt_or_app + '\n    timeout: 60000\n    label: QA_HANDOFF_WAIT_CONFIRMATION\n'
             '- runFlow:\n    when:\n      visible: "Open"\n'
             '    commands:\n      - tapOn: "Open"\n'
-            '- extendedWaitUntil:\n    visible: ' + ready + '\n    timeout: 90000\n')
+            '- extendedWaitUntil:\n    visible: ' + ready + '\n    timeout: 90000\n    label: QA_HANDOFF_WAIT_NATIVE\n')
 
 
 def maestro(flow, private_dir, env, timeout=600):

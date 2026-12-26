@@ -18,6 +18,10 @@ against production build 47 (2.1.8):
 [successful run](https://github.com/gchi66/pailin-abroad-app/actions/runs/51746344416).
 All nine milestone screenshots were collected, including the saved profile after
 restart and password login. Chrome setup passed without using its retry.
+Explicit handoff waits were validated with another full passing journey on December 26:
+[handoff regression run](https://github.com/gchi66/pailin-abroad-app/actions/runs/51917364603).
+That pass confirms the revised flow works; the prior overnight failure's exact cause
+remains unproven because its intermediate authentication diagnostics were omitted.
 
 ## Initial setup
 

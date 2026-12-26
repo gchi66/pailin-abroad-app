@@ -13,6 +13,14 @@ from android_qa import confirmation_link, sanitize_diagnostics, report_message_i
 
 
 class HandoffDiagnosticsTests(unittest.TestCase):
+    def test_fixed_cli_labels_distinguish_each_wait(self):
+        result = android_qa.handoff_progress('QA_HANDOFF_OPEN_LINK... COMPLETED\n'
+                                            'QA_HANDOFF_WAIT_CALLBACK... COMPLETED\n'
+                                            'QA_HANDOFF_WAIT_CONFIRMATION... FAILED\n')
+        self.assertEqual(result, {'open_delivered_email_link': 'COMPLETED',
+                                 'wait_for_callback_or_app': 'COMPLETED',
+                                 'wait_for_confirmation_or_app': 'FAILED'})
+
     def test_trace_exports_only_fixed_step_names_and_outcomes(self):
         log = ('Open link "https://auth.example/verify?token=do-not-publish"... COMPLETED\n'
                'Tap on "เปิดแอป Pailin Abroad"... COMPLETED\n'
