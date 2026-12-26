@@ -134,13 +134,12 @@ If Gmail itself is broken, use the failed Actions run as the fallback notificati
 - Verify an end-to-end manual run; check browser handoff without forcing Android link
   associations. Confirm restart and password login reach the real profile.
 - The overnight test targets 03:23 Bangkok (20:23 UTC the previous day), and the
-  separate morning report targets 09:00 Bangkok (02:00 UTC). GitHub schedules are
-  best effort and can be delayed or skipped; exact delivery is not guaranteed.
+  separate morning report targets 09:00 Bangkok (02:00 UTC), dispatched by Supabase.
+  GitHub runner queues and email delivery can still delay completion.
   The morning report identifies when today's overnight run is missing or unfinished.
-  The report job has backup schedules and a late-test-completion trigger, but no
-  external missed-run alarm. Both workflow files must
-  exist on the default branch. Public-repository schedules can be disabled after
-  60 days without repository activity. Manual test runs can opt into an immediate email. During calibration this is off
+  Monitor Supabase cron history, outbound HTTP responses, GitHub workflow results,
+  and token expiry. There is no independent missed-report alarm. Both workflow files
+  must exist on the default branch. Manual test runs can opt into an immediate email. During calibration this is off
   by default. The morning report workflow can also send a report for a specific run ID.
   Its `force_resend` input explicitly bypasses duplicate suppression.
 - Decide account cleanup/retention and analytics exclusions for the dedicated
