@@ -118,6 +118,12 @@ remained on its start page. Browser entry now uses Chrome's address field, verif
 the complete unchanged delivered URL, and presses Enter before checking the callback.
 This covers real email delivery and browser-to-app handoff; launching the link from
 an email application's UI/intent is not covered.
+The revised entry passed two independent fresh-emulator account journeys on December 27:
+[first run](https://github.com/gchi66/pailin-abroad-app/actions/runs/52076791165) and
+[repeat](https://github.com/gchi66/pailin-abroad-app/actions/runs/52077657626).
+Both recorded complete URL verification, the callback button tap, native takeoff,
+onboarding, restart, and password login, with no recorded warnings. This validates
+the revised path; it does not establish why Chrome discarded the earlier intent.
 `handoff-progress.json` contains only fixed command names/outcomes, and a failed handoff
 also records a fixed screen classification. Raw authentication logs/URLs remain private.
 
