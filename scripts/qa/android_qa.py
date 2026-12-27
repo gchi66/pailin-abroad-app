@@ -350,6 +350,40 @@ def diagnostic_bundle(directory):
     return buffer.getvalue()
 
 
+def handoff_report_summary(directory):
+    """Report only fixed diagnostic labels/outcomes, never arbitrary artifact text."""
+    progress_file = directory / 'handoff-progress.json'
+    if not progress_file.exists():
+        return ''
+    steps = {'open_delivered_email_link': 'Open delivered link (legacy intent)',
+             'focus_browser_address_bar': 'Focus Chrome address bar',
+             'enter_delivered_email_link': 'Enter delivered URL',
+             'verify_delivered_url_entry': 'Verify complete URL entry',
+             'submit_browser_navigation': 'Submit browser navigation',
+             'wait_for_callback_or_app': 'Wait for callback page or app',
+             'tap_callback_open_app': 'Tap callback Open app button',
+             'wait_for_confirmation_or_app': 'Wait for browser confirmation or app',
+             'tap_browser_confirmation': 'Accept browser Open confirmation',
+             'wait_for_native_takeoff': 'Wait for native takeoff screen',
+             'wait_for_handoff_screen': 'Wait for handoff screen'}
+    outcomes = {'COMPLETED', 'FAILED', 'WARNED', 'SKIPPED', 'RUNNING'}
+    progress = json.loads(progress_file.read_text())
+    lines = ['Handoff checkpoints:']
+    for key, label in steps.items():
+        if progress.get(key) in outcomes:
+            lines.append(f'  {label}: {progress[key]}')
+    screen_file = directory / 'handoff-screen.json'
+    screens = {'chrome_start_page': 'Chrome start page (callback not displayed)',
+               'callback_open_app_button': 'Callback page with Open app button',
+               'callback_invalid_link': 'Callback page reporting an invalid/expired link',
+               'native_app': 'Native Pailin app', 'other': 'Other screen'}
+    if screen_file.exists():
+        screen = json.loads(screen_file.read_text()).get('screen')
+        if screen in screens:
+            lines.append('  Screen at failure: ' + screens[screen])
+    return '\n'.join(lines) + '\n'
+
+
 def report_message_id(now, sender, recipient, source_url, conclusion, context=''):
     day = now.astimezone(ZoneInfo('Asia/Bangkok')).date().isoformat()
     # One message per date/result. A late completed test can still update an
@@ -447,6 +481,9 @@ def report():
              'Passwords, OAuth credentials, live authentication URLs, and APK binaries are excluded.\n')
     if status.get('warnings'):
         body += '\nWarnings: ' + '; '.join(status['warnings']) + '\n'
+    handoff_summary = handoff_report_summary(RESULTS)
+    if handoff_summary:
+        body += '\n' + handoff_summary
     probe_file = RESULTS / 'scheduler-check.json'
     if probe_file.exists():
         body += '\nOne-off scheduler check (planned and actual timings):\n' + probe_file.read_text() + '\n'

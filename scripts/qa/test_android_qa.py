@@ -13,6 +13,21 @@ from android_qa import confirmation_link, sanitize_diagnostics, report_message_i
 
 
 class HandoffDiagnosticsTests(unittest.TestCase):
+    def test_email_summary_explains_failed_checkpoint_without_exporting_arbitrary_values(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'handoff-progress.json').write_text(json.dumps({
+                'verify_delivered_url_entry': 'COMPLETED',
+                'wait_for_callback_or_app': 'FAILED',
+                'url': 'https://auth.example/?token=private',
+                'tap_callback_open_app': 'https://auth.example/private'}))
+            (root / 'handoff-screen.json').write_text(json.dumps({'screen': 'chrome_start_page'}))
+            summary = android_qa.handoff_report_summary(root)
+            self.assertIn('Wait for callback page or app: FAILED', summary)
+            self.assertIn('Chrome start page', summary)
+            self.assertNotIn('auth.example', summary)
+            self.assertNotIn('token', summary)
+
     def test_fixed_cli_labels_distinguish_each_wait(self):
         result = android_qa.handoff_progress('QA_HANDOFF_OPEN_LINK... COMPLETED\n'
                                             'QA_HANDOFF_WAIT_CALLBACK... COMPLETED\n'
