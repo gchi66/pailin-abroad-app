@@ -369,6 +369,10 @@ def handoff_report_summary(directory):
     outcomes = {'COMPLETED', 'FAILED', 'WARNED', 'SKIPPED', 'RUNNING'}
     progress = json.loads(progress_file.read_text())
     lines = ['Handoff checkpoints:']
+    if any(key in progress for key in ('focus_browser_address_bar', 'enter_delivered_email_link', 'verify_delivered_url_entry')):
+        lines.append('  Browser entry method: Chrome address bar')
+    elif 'open_delivered_email_link' in progress:
+        lines.append('  Browser entry method: Maestro openLink Android intent')
     for key, label in steps.items():
         if progress.get(key) in outcomes:
             lines.append(f'  {label}: {progress[key]}')
@@ -472,7 +476,7 @@ def report():
             f"Full run and screenshot artifact: {url}\n"
             f"Report generated (UTC): {datetime.now(timezone.utc).isoformat()}\n\n"
             'Native app version is verified; any Expo OTA update loaded is not yet identified.\n'
-            'Browser entry: the delivered URL is entered in Chrome; the callback page opens the app normally. Email-app launch intents are not tested.\n'
+            'The email application UI itself is not tested; Gmail delivery is checked through its API.\n'
             'Configured checks (later steps are blocked by earlier failures): opening, signup, delivered email, Android link handoff, free-plan '
             'onboarding, restart, saved profile name, password login.\n'
             'Not covered yet: lesson completion, speaking, purchases, iOS.\n'
