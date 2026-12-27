@@ -99,7 +99,7 @@ The service-account key and Gmail credentials must never be committed.
 ## What the first journey covers
 
 Fresh install/opening → signup through UI → actual Gmail delivery (including spam)
-→ original Supabase confirmation link opened in Android Chrome → normal app handoff
+→ original Supabase confirmation URL entered/verified in Android Chrome → normal app handoff
 → takeoff screen → password → name → avatar → free plan → landing → home → restart
 → close the optional placement offer → persisted profile name → logout → password
 login → close any normal debut promotion → persisted profile name.
@@ -113,6 +113,11 @@ flagged in the report, with its sanitized failure details retained. Account crea
 and app journeys do not retry automatically.
 The handoff waits explicitly for the callback button, browser confirmation, or native
 takeoff screen before advancing. It never reopens a potentially single-use email link.
+The December 27 overnight trace showed Maestro `openLink` completing while Chrome
+remained on its start page. Browser entry now uses Chrome's address field, verifies
+the complete unchanged delivered URL, and presses Enter before checking the callback.
+This covers real email delivery and browser-to-app handoff; launching the link from
+an email application's UI/intent is not covered.
 `handoff-progress.json` contains only fixed command names/outcomes, and a failed handoff
 also records a fixed screen classification. Raw authentication logs/URLs remain private.
 

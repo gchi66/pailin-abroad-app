@@ -38,8 +38,31 @@ class HandoffDiagnosticsTests(unittest.TestCase):
     def test_delivered_url_is_not_rewritten_by_flow_generation(self):
         link = 'https://project.supabase.co/auth/v1/verify?token=example&type=signup&redirect_to=https%3A%2F%2Fexample.com%2Fauth%2Fcallback'
         flow = android_qa.handoff_flow(link)
-        encoded_link = next(line.strip()[6:] for line in flow.splitlines() if line.strip().startswith('link: '))
+        encoded_link = next(line.strip()[6:] for line in flow.splitlines() if line.strip().startswith('text: "https://'))
         self.assertEqual(json.loads(encoded_link), link)
+
+    def test_browser_entry_trace_keeps_url_private_and_identifies_failed_verification(self):
+        log = ('QA_HANDOFF_FOCUS_URL... COMPLETED\n'
+               'QA_HANDOFF_INPUT_URL... COMPLETED\n'
+               'QA_HANDOFF_VERIFY_URL... FAILED\n'
+               'Actual text: https://auth.example/?token=private-value\n')
+        result = android_qa.handoff_progress(log)
+        self.assertEqual(result, {'focus_browser_address_bar': 'COMPLETED',
+                                 'enter_delivered_email_link': 'COMPLETED',
+                                 'verify_delivered_url_entry': 'FAILED'})
+        self.assertNotIn('private-value', json.dumps(result))
+
+    def test_verification_requires_complete_literal_url_not_a_prefix_or_regex_match(self):
+        link = 'https://project.supabase.co/auth/v1/verify?token=a.b&type=signup'
+        flow = android_qa.handoff_flow(link)
+        text_values = [json.loads(line.strip()[6:]) for line in flow.splitlines()
+                       if line.strip().startswith('text: ')]
+        self.assertIn(link, text_values)
+        import re
+        verification = next(value for value in text_values if value.startswith('^'))
+        self.assertIsNotNone(re.fullmatch(verification, link))
+        self.assertIsNone(re.fullmatch(verification, link.replace('a.b', 'axb')))
+        self.assertIsNone(re.fullmatch(verification, link + '&extra=1'))
 
 
 class ReportDeliveryTests(unittest.TestCase):

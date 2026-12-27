@@ -142,6 +142,9 @@ def handoff_progress(log):
         if not match:
             continue
         fixed_labels = {'QA_HANDOFF_OPEN_LINK': 'open_delivered_email_link',
+                        'QA_HANDOFF_FOCUS_URL': 'focus_browser_address_bar',
+                        'QA_HANDOFF_INPUT_URL': 'enter_delivered_email_link',
+                        'QA_HANDOFF_VERIFY_URL': 'verify_delivered_url_entry',
                         'QA_HANDOFF_WAIT_CALLBACK': 'wait_for_callback_or_app',
                         'QA_HANDOFF_WAIT_CONFIRMATION': 'wait_for_confirmation_or_app',
                         'QA_HANDOFF_WAIT_NATIVE': 'wait_for_native_takeoff'}
@@ -154,6 +157,8 @@ def handoff_progress(log):
             key = 'tap_callback_open_app'
         elif 'Tap on' in line and re.search(r'["\x27]Open["\x27]', line):
             key = 'tap_browser_confirmation'
+        elif re.search(r'Press key.*enter', line, re.IGNORECASE):
+            key = 'submit_browser_navigation'
         elif ('Wait until' in line or 'Assert that' in line) and 'Ready for takeoff' in line:
             key = 'wait_for_handoff_screen'
         else:
@@ -166,8 +171,16 @@ def handoff_flow(link):
     ready = json.dumps(r'Ready for takeoff\?')
     callback_or_app = json.dumps(r'(เปิดแอป Pailin Abroad|Ready for takeoff\?|Open)', ensure_ascii=False)
     prompt_or_app = json.dumps(r'(Ready for takeoff\?|Open)')
-    return ('appId: com.pailinabroad.app\n---\n- openLink:\n'
-            '    link: ' + json.dumps(link) + '\n    browser: true\n    label: QA_HANDOFF_OPEN_LINK\n'
+    return ('appId: com.pailinabroad.app\n---\n'
+            '- launchApp:\n    appId: com.android.chrome\n    stopApp: false\n'
+            '- tapOn:\n    id: "com.android.chrome:id/(url_bar|search_box_text|search_box)"\n'
+            '    label: QA_HANDOFF_FOCUS_URL\n'
+            '- extendedWaitUntil:\n    visible:\n      id: "com.android.chrome:id/url_bar"\n    timeout: 30000\n'
+            '- eraseText: 100\n'
+            '- inputText:\n    text: ' + json.dumps(link) + '\n    label: QA_HANDOFF_INPUT_URL\n'
+            '- assertVisible:\n    id: "com.android.chrome:id/url_bar"\n'
+            '    text: ' + json.dumps('^' + re.escape(link) + '$') + '\n    label: QA_HANDOFF_VERIFY_URL\n'
+            '- pressKey: Enter\n'
             '- extendedWaitUntil:\n    visible: ' + callback_or_app + '\n    timeout: 90000\n    label: QA_HANDOFF_WAIT_CALLBACK\n'
             '- runFlow:\n    when:\n      visible: "เปิดแอป Pailin Abroad"\n'
             '    commands:\n      - tapOn: "เปิดแอป Pailin Abroad"\n'
@@ -301,8 +314,10 @@ def run():
         save_status('Delivered confirmation email')
         link = wait_for_email(token, recipient, started)
         save_status('Email link browser-to-app handoff')
-        # Use the delivered URL unchanged, on the SAME emulator. No admin login,
-        # token extraction, custom-scheme rewriting, or forced link verification.
+        # Enter the delivered URL unchanged in Chrome on the SAME emulator and
+        # verify the field before submitting. Maestro openLink sometimes left
+        # Chrome on its start page despite reporting success. No admin login,
+        # token extraction, custom-scheme rewriting, or forced app verification.
         handoff = private / 'handoff.yaml'
         handoff.write_text(handoff_flow(link))
         handoff.chmod(0o600)
@@ -423,6 +438,7 @@ def report():
             f"Full run and screenshot artifact: {url}\n"
             f"Report generated (UTC): {datetime.now(timezone.utc).isoformat()}\n\n"
             'Native app version is verified; any Expo OTA update loaded is not yet identified.\n'
+            'Browser entry: the delivered URL is entered in Chrome; the callback page opens the app normally. Email-app launch intents are not tested.\n'
             'Configured checks (later steps are blocked by earlier failures): opening, signup, delivered email, Android link handoff, free-plan '
             'onboarding, restart, saved profile name, password login.\n'
             'Not covered yet: lesson completion, speaking, purchases, iOS.\n'
