@@ -1,9 +1,9 @@
 export type MembershipPromotionLanguage = 'en' | 'th';
 
-// Keep the relaunched campaign active until disabled or given a new end date.
+// New Year campaign stays active until manually disabled.
 // Prices always come from the store.
 export const MEMBERSHIP_PROMOTION = {
-  campaignId: 'pailin-debut-relaunch-2026-12',
+  campaignId: 'pailin-new-year-2027',
   enabled: true,
   endsAt: null as string | null,
   discounts: {
@@ -26,14 +26,14 @@ export const isMembershipPromotionActive = (now = Date.now()) =>
 
 const PROMOTION_COPY = {
   en: {
-    eyebrow: 'PAILIN’S DEBUT SPECIAL!',
+    eyebrow: 'New Year, New English!',
     headlinePrefix: 'Save up to ',
     headlineHighlight: '50% off!',
     detail: 'Limited-time offer',
     compactBody: 'Save up to 50% off! Limited-time offer',
   },
   th: {
-    eyebrow: 'โปรโมชั่นเปิดตัวของไพลิน!',
+    eyebrow: 'ปีใหม่ ภาษาอังกฤษใหม่!',
     headlinePrefix: 'ประหยัดสูงสุด ',
     headlineHighlight: '50%!',
     detail: 'ข้อเสนอเวลาจำกัด',

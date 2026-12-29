@@ -62,10 +62,13 @@ function load(overrides = {}) {
   return { ...context.exports, context, events, timers };
 }
 
-test('restarted campaign is active after the former expiry and uses fresh display history', () => {
+test('New Year campaign stays active indefinitely and uses fresh display history', () => {
   assert.equal(config.exports.isMembershipPromotionActive(Date.parse('2026-12-21')), true);
   assert.equal(config.exports.MEMBERSHIP_PROMOTION.endsAt, null);
-  assert.notEqual(config.exports.MEMBERSHIP_PROMOTION.campaignId, 'pailin-debut-2026-11-15');
+  assert.equal(config.exports.MEMBERSHIP_PROMOTION.campaignId, 'pailin-new-year-2027');
+  assert.equal(config.exports.isMembershipPromotionActive(Date.parse('2030-01-01')), true);
+  assert.deepEqual({ ...config.exports.MEMBERSHIP_PROMOTION.discounts }, { lifetime: 30, monthly: 50, '3-month': 50 });
+  assert.equal(config.exports.getMembershipPromotionCopy('en').eyebrow, 'New Year, New English!');
   for (const language of ['en', 'th']) {
     const copy = config.exports.getMembershipPromotionCopy(language);
     assert.doesNotMatch(`${copy.detail} ${copy.compactBody}`, /November 15|15 พฤศจิกายน/);

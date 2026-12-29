@@ -111,7 +111,7 @@ const getCopy = (uiLanguage: UiLanguage) => {
       dailyChallengePreview: 'เปิดตัวอย่าง Daily Challenge',
       membershipPreviewPromo: 'หน้าสมาชิก - โปรโมชั่น',
       membershipPreviewRegular: 'หน้าสมาชิก - ราคาปกติ',
-      debutPromoPreview: 'เปิดตัวอย่างป๊อปอัปโปรโมชั่นเปิดตัว',
+      debutPromoPreview: 'เปิดตัวอย่างป๊อปอัปโปรโมชั่นปีใหม่',
       speakingCoachPreview: 'เปิดตัวอย่าง Speaking Coach',
       lessonCompletePreview: 'เปิดตัวอย่างหน้าเรียนจบบทเรียน',
       openingPreview: 'เปิดตัวอย่างหน้าเปิดแอป',
@@ -148,7 +148,7 @@ const getCopy = (uiLanguage: UiLanguage) => {
     dailyChallengePreview: 'Daily Challenge Preview',
     membershipPreviewPromo: 'Membership Page - Promo',
     membershipPreviewRegular: 'Membership Page - Regular',
-    debutPromoPreview: 'Preview debut promo popup',
+    debutPromoPreview: 'Preview New Year promo popup',
     speakingCoachPreview: 'Open speaking coach preview',
     lessonCompletePreview: 'Open lesson complete preview',
     openingPreview: 'Open app opening preview',
@@ -456,6 +456,7 @@ export function ProfileScreen() {
               </Pressable>
             </View>
             {profile?.is_admin === true ? <Stack gap="sm" style={styles.adminLinks}>
+              <Button title={uiLanguage === 'th' ? 'ตัวอย่างคำศัพท์' : 'Vocabulary preview'} language={uiLanguage} variant="outline" onPress={() => router.push('/(tabs)/resources/vocabulary')} />
               <Button title={uiLanguage === 'th' ? 'เส้นทางผู้ใช้ใหม่' : 'New User Flow'} language={uiLanguage} variant="outline" onPress={() => router.push('/new-user-flow' as Href)} />
               <Button
                 title={uiLanguage === 'th' ? 'ปุ่มที่เก็บไว้' : 'Archived buttons'}

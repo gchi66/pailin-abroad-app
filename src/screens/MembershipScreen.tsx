@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Image, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   CustomerInfo,
@@ -472,6 +473,15 @@ function MembershipPromotionBanner({ uiLanguage }: { uiLanguage: UiLanguage }) {
   const promotionCopy = getMembershipPromotionCopy(uiLanguage);
   return (
     <View style={styles.membershipBanner}>
+      <Svg pointerEvents="none" style={StyleSheet.absoluteFill} width="100%" height="100%">
+        <Defs>
+          <LinearGradient id="membershipNewYearBackground" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor="#271744" />
+            <Stop offset="1" stopColor="#7C4C11" />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill="url(#membershipNewYearBackground)" />
+      </Svg>
       <Image source={pailinThumbsUpHead} style={styles.membershipBannerArtwork} resizeMode="contain" accessible={false} />
       <View style={styles.membershipBannerCopy}>
         <View style={styles.membershipBannerEyebrowRow}>
@@ -1103,7 +1113,8 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: theme.colors.border,
     borderRadius: 14,
-    backgroundColor: '#F4FF57',
+    backgroundColor: '#271744',
+    overflow: 'hidden',
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
@@ -1124,7 +1135,11 @@ const styles = StyleSheet.create({
   },
   membershipBannerEyebrow: {
     flexShrink: 1,
-    color: theme.colors.text,
+    color: '#1E1E1E',
+    backgroundColor: '#F4FF65',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 3,
     fontSize: 10,
     lineHeight: 15,
     fontWeight: theme.typography.weights.semibold,
@@ -1136,16 +1151,16 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   membershipBannerTitle: {
-    color: theme.colors.text,
+    color: '#FFF2BC',
     fontSize: 20,
     lineHeight: 25,
     fontWeight: theme.typography.weights.bold,
   },
   membershipBannerHighlight: {
-    color: '#FF3F91',
+    color: '#FF57A3',
   },
   membershipBannerBody: {
-    color: theme.colors.text,
+    color: '#FFF2BC',
     fontSize: 10,
     lineHeight: 15,
   },
@@ -1226,7 +1241,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#D8D8D8',
     borderRadius: 999,
-    backgroundColor: '#F4FF57',
+    backgroundColor: '#271744',
+    overflow: 'hidden',
     paddingHorizontal: 18,
     paddingVertical: 5,
   },

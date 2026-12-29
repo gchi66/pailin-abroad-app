@@ -13,6 +13,7 @@ export const resourceCardImages = {
   'topic-library': topicLibraryImage,
   'common-mistakes': commonMistakesImage,
   'phrases-verbs': phrasesVerbsImage,
+  vocabulary: require('@/assets/images/lesson-intros/section-intro-vocabulary.webp'),
   conversations: conversationsImage,
   pronunciation: pronunciationImage,
   'culture-notes': cultureNotesImage,

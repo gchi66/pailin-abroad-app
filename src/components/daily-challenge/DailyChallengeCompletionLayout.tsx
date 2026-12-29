@@ -18,33 +18,35 @@ function ScoreSparkle({ style }: { style: React.ComponentProps<typeof Svg>['styl
   </Svg>;
 }
 
-export function DailyChallengeCompletionLayout({ score, language, onClose, children, bannerExtraHeight = 0 }: {
-  score: number; language: 'en' | 'th'; onClose: () => void; children: React.ReactNode; bannerExtraHeight?: number;
+export function DailyChallengeCompletionLayout({ score, total = 5, language, onClose, children, bannerExtraHeight = 0, closeLabel, bannerLabel }: {
+  score: number; total?: number; language: 'en' | 'th'; onClose: () => void; children: React.ReactNode; bannerExtraHeight?: number;
+  closeLabel?: string; bannerLabel?: string;
 }) {
   const th = language === 'th';
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const perfect = score === 5;
-  const bannerImage = perfect ? highScoreBanner : score >= 3 ? midScoreBanner : lowScoreBanner;
+  const perfect = total > 0 && score === total;
+  const progress = total > 0 && score / total >= 0.6;
+  const bannerImage = perfect ? highScoreBanner : progress ? midScoreBanner : lowScoreBanner;
   const bannerAsset = Image.resolveAssetSource(bannerImage);
   const bannerAspectRatio = bannerAsset?.width && bannerAsset?.height ? bannerAsset.width / bannerAsset.height : 1608 / 1116;
   const bannerFrameRatio = width / (width / bannerAspectRatio + bannerExtraHeight);
-  const headline = perfect ? (th ? 'เยี่ยมมาก!' : 'Amazing!') : score >= 3 ? (th ? 'ทำได้ดี!' : 'Nice work!') : (th ? 'สู้ต่อไป!' : 'Keep going!');
-  const color = perfect ? '#B9E671' : score >= 3 ? '#FFCF44' : '#FF9299';
+  const headline = perfect ? (th ? 'เยี่ยมมาก!' : 'Amazing!') : progress ? (th ? 'ทำได้ดี!' : 'Nice work!') : (th ? 'สู้ต่อไป!' : 'Keep going!');
+  const color = perfect ? '#B9E671' : progress ? '#FFCF44' : '#FF9299';
   return <View style={[s.screen, { paddingTop: insets.top }]}>
     <ScrollView bounces={false} showsVerticalScrollIndicator={false} contentContainerStyle={s.scrollContent}>
-      <View accessibilityRole="image" accessibilityLabel={th ? 'ภาพประกอบผลชาเลนจ์' : 'Challenge result illustration'} style={[s.banner, { aspectRatio: bannerFrameRatio }]}>
+      <View accessibilityRole="image" accessibilityLabel={bannerLabel ?? (th ? 'ภาพประกอบผลชาเลนจ์' : 'Challenge result illustration')} style={[s.banner, { aspectRatio: bannerFrameRatio }]}>
         <Image source={bannerImage} resizeMode={bannerExtraHeight > 0 ? 'cover' : 'contain'} style={s.bannerImage} accessible={false} />
       </View>
       <View style={s.headerActions}>
-        <Pressable accessibilityRole="button" accessibilityLabel={th ? 'ไปยังเส้นทางการเรียนของฉัน' : 'Go to My Pathway'} hitSlop={8} onPress={onClose} style={s.close}><MaterialIcons name="close" size={25} color={theme.colors.text} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={closeLabel ?? (th ? 'ไปยังเส้นทางการเรียนของฉัน' : 'Go to My Pathway')} hitSlop={8} onPress={onClose} style={s.close}><MaterialIcons name="close" size={25} color={theme.colors.text} /></Pressable>
       </View>
       <View style={s.panel}><View style={[s.content, { paddingBottom: Math.max(insets.bottom + 12, 24) }]}>
         <AppText language={language} style={s.headline}>{headline}</AppText>
-        <View style={s.scoreWrap} accessible accessibilityLabel={th ? `ได้ ${score} จาก 5 คะแนน` : `${score} out of 5`}>
+        <View style={s.scoreWrap} accessible accessibilityLabel={th ? `ได้ ${score} จาก ${total} คะแนน` : `${score} out of ${total}`}>
           <View style={s.scoreNumber}>
-            {OUTLINE_OFFSETS.map(([x, y]) => <AppText key={`${x}:${y}`} accessible={false} importantForAccessibility="no-hide-descendants" language="en" style={[s.score, s.scoreLayer, s.outline, { transform: [{ translateX: x }, { translateY: y }] }]}>{score}/5</AppText>)}
-            <AppText accessible={false} importantForAccessibility="no-hide-descendants" language="en" style={[s.score, { color }]}>{score}/5</AppText>
+            {OUTLINE_OFFSETS.map(([x, y]) => <AppText key={`${x}:${y}`} accessible={false} importantForAccessibility="no-hide-descendants" language="en" style={[s.score, s.scoreLayer, s.outline, { transform: [{ translateX: x }, { translateY: y }] }]}>{score}/{total}</AppText>)}
+            <AppText accessible={false} importantForAccessibility="no-hide-descendants" language="en" style={[s.score, { color }]}>{score}/{total}</AppText>
             {perfect ? <><ScoreSparkle style={s.sparkleLeft} /><ScoreSparkle style={s.sparkleRight} /></> : null}
           </View>
         </View>

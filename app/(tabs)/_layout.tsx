@@ -67,7 +67,8 @@ export default function TabLayout() {
 
   const text = labels[uiLanguage];
   const isExerciseSet = pathname.startsWith('/exercises/topic/')
-    || pathname.startsWith('/resources/exercise-bank/topic/');
+    || pathname.startsWith('/resources/exercise-bank/topic/')
+    || pathname.startsWith('/resources/vocabulary');
   const isPathwayDetail = pathname === '/pathway/progress' || pathname === '/pathway/streak-calendar';
   // The lessons tab index and placement results can both render the free
   // library. Keep either route in the app shell even if the persisted guest
