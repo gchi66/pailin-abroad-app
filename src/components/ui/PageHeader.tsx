@@ -16,6 +16,7 @@ type PageHeaderProps = {
   backLabel?: string;
   illustration?: ReactNode;
   rightElement?: ReactNode;
+  titleRightElement?: ReactNode;
   style?: StyleProp<ViewStyle>;
 };
 
@@ -28,6 +29,7 @@ export function PageHeader({
   backLabel,
   illustration,
   rightElement,
+  titleRightElement,
   style,
 }: PageHeaderProps) {
   const action = rightElement ?? <LanguageToggle />;
@@ -64,9 +66,18 @@ export function PageHeader({
         )}
         {action}
       </View>
-      <AppText language={language} variant="title" style={styles.detailTitle}>
-        {title}
-      </AppText>
+      {titleRightElement ? (
+        <View style={styles.detailTitleRow}>
+          <AppText language={language} variant="title" style={[styles.detailTitle, styles.detailTitleWithAccessory]}>
+            {title}
+          </AppText>
+          {titleRightElement}
+        </View>
+      ) : (
+        <AppText language={language} variant="title" style={styles.detailTitle}>
+          {title}
+        </AppText>
+      )}
       {subtitle || illustration ? (
         <View style={[styles.introRow, illustration ? styles.introRowWithIllustration : null]}>
           {subtitle ? (
@@ -100,6 +111,16 @@ const styles = StyleSheet.create({
     fontSize: 22,
     lineHeight: 29,
     fontWeight: theme.typography.weights.bold,
+  },
+  detailTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    columnGap: 12,
+    marginTop: 8,
+  },
+  detailTitleWithAccessory: {
+    flex: 1,
+    marginTop: 0,
   },
   introRow: {
     position: 'relative',

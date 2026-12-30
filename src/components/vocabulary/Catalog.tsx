@@ -8,7 +8,7 @@ import { useAppSession } from '@/src/context/app-session-context';
 type Saved = Record<string, string>; // Entry UUID to topic key.
 type CatalogState = {
   topics: VocabularyTopic[]; saved: Saved; ready: boolean; failed: boolean; retry: () => void;
-  collection: (key: string) => Promise<Collection>;
+  collection: (key: string, practice?: boolean) => Promise<Collection>;
   toggle: (id: string, key: string) => Promise<void>;
 };
 const Catalog = createContext<CatalogState | null>(null);
@@ -42,14 +42,15 @@ function Store({ storageKey, children }: React.PropsWithChildren<{ storageKey: s
     nextAttempt();
   }
 
-  const collection = useCallback((key: string) => {
-    const existing = cache.current.get(key);
+  const collection = useCallback((key: string, practice = false) => {
+    const cacheKey = `${key}:${practice}`;
+    const existing = cache.current.get(cacheKey);
     if (existing) return existing;
-    const pending = getVocabularyCollection(key).catch(error => {
-      cache.current.delete(key);
+    const pending = getVocabularyCollection(key, practice).catch(error => {
+      cache.current.delete(cacheKey);
       throw error;
     });
-    cache.current.set(key, pending);
+    cache.current.set(cacheKey, pending);
     return pending;
   }, []);
 
@@ -95,13 +96,7 @@ export function useVocabularyList(practice = false) {
     let active = true;
     async function load() {
       const wanted: string[] = JSON.parse(keyList);
-      const result = await Promise.all(wanted.map(collection));
-      if (practice && result.length && result.flatMap(item => item.entries).length < 4) {
-        for (const other of topics.filter(t => !wanted.includes(t.source_key))) {
-          result.push(await collection(other.source_key));
-          if (result.flatMap(item => item.entries).length >= 4) break;
-        }
-      }
+      const result = await Promise.all(wanted.map(key => collection(key, practice)));
       if (active) setResult({ request, data: result, failed: false });
     }
     load().catch(() => { if (active) setResult({ request, data: [], failed: true }); });
@@ -111,6 +106,7 @@ export function useVocabularyList(practice = false) {
   const data = settled?.data ?? [];
   const pool = data.flatMap(item => item.entries);
   const targets = topic ? data.find(item => item.topic.source_key === topic)?.entries ?? [] : pool.filter(e => saved[e.id]);
-  return { topic, title: topics.find(t => t.source_key === topic), targets, pool,
+  const bank = data.flatMap(item => item.questions ?? []);
+  return { topic, title: topics.find(t => t.source_key === topic), targets, pool, bank,
     loading: !ready || !settled, failed: catalog.failed || !!settled?.failed, retry: catalog.failed ? catalog.retry : retry };
 }

@@ -1,19 +1,21 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Image } from 'expo-image';
-import { useFocusEffect } from 'expo-router';
-import React, { memo, useCallback, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import React, { memo, useCallback, useReducer, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-import { VocabularyWord } from '@/src/api/vocabulary';
+import { VocabularyQuestion, VocabularyWord } from '@/src/api/vocabulary';
 import { VocabularyImage } from '@/src/components/resources/VocabularyImage';
 import { LanguageToggle } from '@/src/components/ui/LanguageToggle';
 import { AppText } from '@/src/components/ui/AppText';
+import { Button } from '@/src/components/ui/Button';
+import { MotionPressable } from '@/src/components/ui/MotionPressable';
 import { useVocabularyList } from '@/src/components/vocabulary/Catalog';
 import { VocabularyResult } from '@/src/components/vocabulary/VocabularyResult';
-import { Action, blue, green, LoadState, Page, Play, s, useClip, useCopy, useExit } from '@/src/components/vocabulary/controls';
-import { answerValue, buildPractice } from '@/src/lib/vocabulary-practice';
+import { Action, audioBlue, blue, green, LoadState, Page, Play, s, useClip, useCopy, useExit } from '@/src/components/vocabulary/controls';
+import { useUiLanguage } from '@/src/context/ui-language-context';
+import { buildNextPracticeSet, buildPractice, initialPracticeSession, practiceSessionReducer } from '@/src/lib/vocabulary-practice';
 import { vocabularyAudioCache } from '@/src/lib/vocabulary-audio-cache';
-import { theme } from '@/src/theme/theme';
 
 const listeningIllustration = require('@/assets/images/characters/pailin/vocabulary-pailin.webp');
 const ListeningIllustration = memo(function ListeningIllustration() {
@@ -29,7 +31,7 @@ const SpeechBubble = memo(function SpeechBubble() {
 export default function VocabularyPractice() {
   const list = useVocabularyList(true);
   return list.loading || list.failed ? <PracticePage><LoadState failed={list.failed} retry={list.retry} /></PracticePage>
-    : <Session targets={list.targets} pool={list.pool} />;
+    : <Session targets={list.targets} pool={list.pool} bank={list.bank} />;
 }
 
 function PracticePage({ children }: React.PropsWithChildren) {
@@ -44,21 +46,23 @@ function PracticePage({ children }: React.PropsWithChildren) {
     {children}</Page>;
 }
 
-function Session({ targets, pool }: { targets: VocabularyWord[]; pool: VocabularyWord[] }) {
+function Session({ targets, pool, bank }: { targets: VocabularyWord[]; pool: VocabularyWord[]; bank: VocabularyQuestion[] }) {
   const t = useCopy();
+  const { uiLanguage } = useUiLanguage();
   const exit = useExit();
+  const router = useRouter();
+  const { topic } = useLocalSearchParams<{ topic?: string }>();
   const { play, stop, activeUrl, state } = useClip();
-  const [questions, setQuestions] = useState(() => buildPractice(targets, pool));
-  const [index, setIndex] = useState(0);
-  const [score, setScore] = useState(0);
-  const [picked, setPicked] = useState<string | null>(null);
-  const [checked, setChecked] = useState(false);
+  const [questions, setQuestions] = useState(() => buildPractice(targets, bank, pool));
+  const [completedIds, setCompletedIds] = useState<string[]>([]);
+  const [{ index, score, picked }, dispatch] = useReducer(practiceSessionReducer, initialPracticeSession);
+  const checked = picked !== null;
   const [failedImages, setFailedImages] = useState<Set<string>>(() => new Set());
   const imageFailed = useCallback((key: string) => {
     setFailedImages(prev => prev.has(key) ? prev : new Set([...prev, key]));
   }, []);
   const q = questions[index];
-  const promptAudio = q && (q.prompt === 'english' || q.prompt === 'audio') ? q.target.word_audio_url : undefined;
+  const promptAudio = q?.audioUrl;
   const playbackState = activeUrl === promptAudio ? state : 'idle';
   useFocusEffect(useCallback(() => {
     const cancel = promptAudio ? vocabularyAudioCache.preload([promptAudio]) : undefined;
@@ -66,75 +70,74 @@ function Session({ targets, pool }: { targets: VocabularyWord[]; pool: Vocabular
   }, [promptAudio, stop]));
   function advance() {
     stop();
-    setIndex(index + 1);
-    setPicked(null);
-    setChecked(false);
+    dispatch({ type: 'advance', index });
   }
-  function restart() {
-    setQuestions(buildPractice(targets, pool));
-    setIndex(0); setScore(0); setPicked(null); setChecked(false); setFailedImages(new Set());
+  function redoSet() {
+    stop();
+    dispatch({ type: 'restart' });
+    setFailedImages(new Set());
   }
-  const unusable = q && (q.prompt === 'image' && failedImages.has(q.target.image_key) ||
+  function nextSet() {
+    const next = buildNextPracticeSet(targets, bank, pool, completedIds, questions);
+    setQuestions(next.questions);
+    setCompletedIds(next.completedIds);
+    redoSet();
+  }
+  const unusable = q && (q.prompt === 'image' && failedImages.has(q.promptImageKey) ||
     q.answer === 'image' && q.choices.some(word => failedImages.has(word.image_key)));
-  if (!q && questions.length) return <VocabularyResult score={score} total={questions.length} onRestart={restart} onExit={exit} />;
+  if (!q && questions.length) return <VocabularyResult score={score} total={questions.length} onNextSet={nextSet} onRedoSet={redoSet}
+    onExit={() => router.dismissTo({ pathname: '/(tabs)/resources/vocabulary/review', params: topic ? { topic } : {} })} />;
   return <PracticePage>
     {q ? <>
       <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: questions.length, now: index + 1 }} style={p.track}>
         <View style={{ width: `${(index + 1) / questions.length * 100}%`, flex: 1, backgroundColor: blue }} />
       </View>
-      <ScrollView contentContainerStyle={{ gap: 16, paddingVertical: 12 }}>
+      <ScrollView contentContainerStyle={{ gap: 16, paddingTop: 4, paddingBottom: 12 }}>
         <AppText variant="caption">{q.answer === 'image' ? t('Choose the matching picture.', 'เลือกรูปภาพที่ตรงกับคำศัพท์') :
           q.answer === 'thai' ? t('Choose the Thai meaning.', 'เลือกความหมายภาษาไทย') : t('Choose the English word.', 'เลือกคำศัพท์ภาษาอังกฤษ')}</AppText>
         {q.prompt === 'audio' ? <View style={[p.audioPrompt, unusable && { marginBottom: 0 }]}>
           <ListeningIllustration />
           <View style={p.bubble}>
             <SpeechBubble />
-            <Play label={t('Play the word', 'ฟังคำศัพท์')} state={playbackState} size={35}
-              onPress={() => play(q.target.word_audio_url)} style={p.bubblePlay} />
+            <Play label={q.type === 'audio_sentence_eng' ? t('Play the sentence', 'ฟังประโยค') : t('Play the word', 'ฟังคำศัพท์')} state={playbackState} size={35}
+              onPress={() => promptAudio && play(promptAudio)} style={p.bubblePlay} />
           </View>
-        </View> : q.prompt === 'image' ? <VocabularyImage imageKey={q.target.image_key} style={{ width: '100%', height: 170 }}
-          onError={() => imageFailed(q.target.image_key)} /> :
+        </View> : q.prompt === 'image' ? <VocabularyImage imageKey={q.promptImageKey} style={{ width: '100%', height: 170 }}
+          onError={() => imageFailed(q.promptImageKey)} /> :
           <View style={[s.card, s.row, { backgroundColor: '#DEF5FF', minHeight: 66 }]}>
-            {q.prompt === 'english' && <Play label={t('Play the word', 'ฟังคำศัพท์')} state={playbackState} onPress={() => play(q.target.word_audio_url)} />}
+            {q.prompt === 'english' && promptAudio && <Play label={t('Play the word', 'ฟังคำศัพท์')} state={playbackState} onPress={() => play(promptAudio)} />}
             <AppText style={[s.title, { flexShrink: 1 }]}>{q.prompt === 'english'
-              ? q.target.word_en.charAt(0).toUpperCase() + q.target.word_en.slice(1)
-              : answerValue(q.target, q.prompt)}
+              ? q.promptText.charAt(0).toUpperCase() + q.promptText.slice(1)
+              : q.promptText}
             </AppText>
           </View>}
         {unusable && <AppText accessibilityRole="alert">{t('Picture unavailable. Skip to the next question.', 'โหลดรูปไม่ได้ ข้ามไปยังข้อถัดไป')}</AppText>}
         <View style={[q.answer === 'image' ? s.grid : { gap: 8 }, { paddingRight: 5 }]}>{q.choices.map((word, i) => {
-          const correct = checked && word.id === q.target.id;
+          const correct = checked && word.id === q.correctChoiceId;
           const wrong = checked && word.id === picked && !correct;
           const selected = word.id === picked;
           return <View key={word.id} style={[p.choiceFrame, q.answer === 'image' && p.imageFrame]}>
             {(correct || wrong) && <View pointerEvents="none" style={[p.outcomeShadow, { backgroundColor: correct ? green : '#FF6969' }]} />}
-            <Pressable accessibilityRole="radio" accessibilityState={{ checked: selected, disabled: checked || !!unusable }}
-            accessibilityLabel={q.answer === 'image' ? t(`Picture ${i + 1}: ${word.word_en}`, `รูปที่ ${i + 1}: ${word.word_en}`) : answerValue(word, q.answer)}
-            disabled={checked || !!unusable} onPress={() => setPicked(word.id)}
+            <MotionPressable accessibilityRole="radio" accessibilityState={{ checked: selected, disabled: checked || !!unusable }}
+            accessibilityLabel={q.answer === 'image' ? t(`Picture ${i + 1}: ${word.word_en}`, `รูปที่ ${i + 1}: ${word.word_en}`) : word.value}
+            disabled={checked || !!unusable} onPress={() => {
+              if (!unusable) dispatch({ type: 'select', index, choiceId: word.id, correctChoiceId: q.correctChoiceId });
+            }}
             style={[s.card, p.choice, q.answer === 'image' && p.imageChoice,
               selected && { borderColor: blue, backgroundColor: '#EBF5FF' },
               (correct || wrong) && p.outcome]}>
             {q.answer === 'image' ? <VocabularyImage imageKey={word.image_key} style={{ width: '100%', height: '100%' }}
-              onError={() => imageFailed(word.image_key)} /> : <AppText style={s.bold}>{answerValue(word, q.answer)}</AppText>}
+              onError={() => imageFailed(word.image_key)} /> : <AppText style={s.bold}>{word.value}</AppText>}
             {(correct || wrong) && <View pointerEvents="none" style={[p.mark, q.answer === 'image' && p.imageMark]}>
               <MaterialIcons name={correct ? 'check-circle' : 'cancel'} color={correct ? '#447600' : '#B21B24'} size={21} />
             </View>}
-          </Pressable></View>;
+          </MotionPressable></View>;
         })}</View>
       </ScrollView>
       <View style={p.footer}>
-        <Pressable accessibilityRole="button" disabled={!picked || !!unusable}
-          style={({ pressed }) => [p.checkButton, checked && p.nextButton,
-            (!picked || unusable) && p.checkButtonDisabled, pressed && { opacity: 0.9 }]}
-          onPress={() => {
-            if (checked) return advance();
-            setChecked(true);
-            if (picked === q.target.id) setScore(n => n + 1);
-          }}>
-          <AppText variant="caption" style={[p.checkButtonText, checked && { color: theme.colors.text }, (!picked || unusable) && p.checkButtonTextDisabled]}>
-            {checked ? t('Continue', 'ต่อไป') : t('Check answer', 'ตรวจคำตอบ')}
-          </AppText>
-        </Pressable>
+        <Button title={t('Next question', 'ข้อถัดไป')} language={uiLanguage} disabled={!checked}
+          onPress={advance} style={p.nextButton} disabledStyle={p.nextButtonDisabled}
+          textStyle={!checked ? p.nextButtonTextDisabled : undefined} />
         <View style={p.skipSlot}>
           {!checked && <Pressable accessibilityRole="button" onPress={advance} style={p.skip}>
             <AppText variant="caption" style={p.skipText}>{t('Skip', 'ข้าม')}</AppText>
@@ -143,8 +146,8 @@ function Session({ targets, pool }: { targets: VocabularyWord[]; pool: Vocabular
       </View>
     </> : <View style={s.center}>
       <MaterialIcons name="flag" size={44} color={blue} />
-      <AppText style={s.title}>{t('More words needed', 'ต้องมีคำศัพท์เพิ่ม')}</AppText>
-      <AppText>{t('This collection needs more distinct choices for practice.', 'ยังมีตัวเลือกไม่เพียงพอสำหรับฝึกชุดนี้')}</AppText>
+      <AppText style={s.title}>{t('Practice coming soon', 'แบบฝึกหัดกำลังจะมา')}</AppText>
+      <AppText>{t('Exercises for these words are not available yet.', 'ยังไม่มีแบบฝึกหัดสำหรับคำศัพท์เหล่านี้')}</AppText>
       <Action title={t('Back to words', 'กลับไปหน้าคำศัพท์')} onPress={exit} />
     </View>}
   </PracticePage>;
@@ -153,7 +156,7 @@ function Session({ targets, pool }: { targets: VocabularyWord[]; pool: Vocabular
 const p = StyleSheet.create({
   listeningIllustration: { width: 140, height: 146 },
   audioPrompt: { flexDirection: 'row', alignItems: 'flex-end', paddingLeft: 14, gap: 8, marginBottom: -18 },
-  track: { height: 10, borderWidth: 1, borderRadius: 10, overflow: 'hidden', marginVertical: 12, backgroundColor: 'white' },
+  track: { height: 10, borderWidth: 1, borderRadius: 10, overflow: 'hidden', marginTop: 12, marginBottom: 8, backgroundColor: 'white' },
   bubble: { width: 110, height: 90, alignSelf: 'center', marginBottom: 18 },
   bubbleOutline: { position: 'absolute', top: 0, left: 0 },
   bubblePlay: { width: '100%', height: 70 },
@@ -167,13 +170,9 @@ const p = StyleSheet.create({
   mark: { position: 'absolute', right: 6, top: 0, bottom: 0, justifyContent: 'center', alignItems: 'center', width: 21 },
   imageMark: { top: 8, right: 8, bottom: 'auto', height: 21 },
   footer: { width: '100%', paddingTop: 12, gap: 8 },
-  checkButton: { minHeight: 42, width: '100%', borderRadius: 25, borderWidth: 1.5,
-    borderColor: theme.colors.border, backgroundColor: '#2862E8', alignItems: 'center', justifyContent: 'center',
-    paddingHorizontal: 10, paddingVertical: 5, boxShadow: `3px 3px 0px ${theme.colors.shadow}` },
-  nextButton: { backgroundColor: '#C8F0FF' },
-  checkButtonDisabled: { backgroundColor: '#E6E6E6', boxShadow: 'none' },
-  checkButtonText: { color: '#FFFFFF', fontSize: 12, lineHeight: 16, fontWeight: '600', textTransform: 'uppercase' },
-  checkButtonTextDisabled: { color: '#909090' },
+  nextButton: { width: '100%', borderRadius: 25, backgroundColor: audioBlue, boxShadow: 'none' },
+  nextButtonDisabled: { backgroundColor: '#E6E6E6' },
+  nextButtonTextDisabled: { color: '#909090' },
   skipSlot: { height: 23, alignItems: 'center' },
   skip: { alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 4 },
   skipText: { color: '#666666', fontSize: 11, lineHeight: 15, textDecorationLine: 'underline', textTransform: 'uppercase' },

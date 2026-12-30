@@ -2,13 +2,14 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { createAudioPlayer } from 'expo-audio';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/src/components/ui/AppText';
 import { PageHeader } from '@/src/components/ui/PageHeader';
 import { LanguageToggle } from '@/src/components/ui/LanguageToggle';
 import { Button } from '@/src/components/ui/Button';
+import { MotionPressable } from '@/src/components/ui/MotionPressable';
 import { ResponsivePageShell } from '@/src/components/ui/ResponsivePageShell';
 import { useUiLanguage } from '@/src/context/ui-language-context';
 import { createDailyChallengeAudio } from '@/src/lib/daily-challenge-audio';
@@ -17,6 +18,7 @@ import { vocabularyAudioCache } from '@/src/lib/vocabulary-audio-cache';
 import { theme } from '@/src/theme/theme';
 
 export const blue = '#2861ED';
+export const audioBlue = '#2563EB';
 export const green = '#BCE86C';
 export function useCopy() {
   const { uiLanguage } = useUiLanguage();
@@ -40,13 +42,16 @@ export function LoadState({ failed, retry }: { failed: boolean; retry: () => voi
     <Action title={t('Try again', 'ลองอีกครั้ง')} onPress={retry} />
   </> : <ActivityIndicator color={blue} />}</View>;
 }
-export function VocabularyHeader({ title, subtitle, backLabel }: {
-  title: string; subtitle?: string; backLabel?: string;
+export function VocabularyHeader({ title, subtitle, backLabel, wordCount }: {
+  title: string; subtitle?: string; backLabel?: string; wordCount?: number;
 }) {
   const { uiLanguage } = useUiLanguage();
   const exit = useExit();
   return <PageHeader language={uiLanguage} title={title} subtitle={subtitle}
     onBackPress={exit} backLabel={backLabel}
+    titleRightElement={wordCount !== undefined ? <AppText language={uiLanguage} style={s.wordCount}>
+      {uiLanguage === 'th' ? 'คำศัพท์' : 'WORDS'} ({wordCount})
+    </AppText> : undefined}
     rightElement={<View style={{ transform: [{ translateY: 5 }] }}><LanguageToggle /></View>} />;
 }
 export function useClip() {
@@ -78,16 +83,16 @@ export function useClip() {
   }
   return { play, stop, activeUrl: state === 'idle' ? null : activeUrl, state };
 }
-export function Play({ onPress, label, state = 'idle', size = 25, style }: {
-  onPress: () => void; label: string; state?: 'idle' | 'loading' | 'playing'; size?: number; style?: StyleProp<ViewStyle>;
+export function Play({ onPress, label, state = 'idle', size = 25, style, hitSlop = 5 }: {
+  onPress: () => void; label: string; state?: 'idle' | 'loading' | 'playing'; size?: number; style?: StyleProp<ViewStyle>; hitSlop?: number;
 }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ busy: state === 'loading' }}
-    hitSlop={5} onPress={onPress} style={[s.play, style]}>
+  return <MotionPressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ busy: state === 'loading' }}
+    hitSlop={hitSlop} onPress={onPress} style={[s.play, style]}>
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      {state === 'loading' ? <ActivityIndicator size="small" color="#20ACDE" /> :
-        <MaterialIcons name={state === 'playing' ? 'pause-circle-filled' : 'play-circle-filled'} size={size} color="#20ACDE" />}
+      {state === 'loading' ? <ActivityIndicator size="small" color={audioBlue} /> :
+        <MaterialIcons name={state === 'playing' ? 'pause-circle-filled' : 'play-circle-filled'} size={size} color={audioBlue} />}
     </View>
-  </Pressable>;
+  </MotionPressable>;
 }
 export const s = StyleSheet.create({
   page: { flex: 1, paddingHorizontal: 18, paddingTop: 12, backgroundColor: theme.colors.background },
@@ -95,6 +100,7 @@ export const s = StyleSheet.create({
   back: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', minHeight: 36 },
   bold: { fontWeight: '700' }, title: { fontSize: 24, lineHeight: 34, fontWeight: '700' },
   label: { fontSize: 12, fontWeight: '600', letterSpacing: 1, marginVertical: 12 },
+  wordCount: { flexShrink: 0, fontSize: 11, lineHeight: 18, fontWeight: '600', letterSpacing: 0.8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   card: { backgroundColor: '#FFF', borderWidth: 1, borderColor: '#252525', borderRadius: 11, padding: 12 },
   tile: { borderWidth: 1, borderColor: '#292929', borderRadius: 12, backgroundColor: 'white',
